@@ -12,7 +12,11 @@ fn fl(x: u128) -> f64 {
     x as f64 / ONE_F
 }
 fn parts(headcount: u64, food: f64, skills: u64) -> Parts {
-    Parts { headcount, food: fx(food), skills }
+    Parts {
+        headcount,
+        food: fx(food),
+        skills,
+    }
 }
 fn float_index(p: &Parts, b: &Parts) -> f64 {
     let pr = p.headcount as f64 / b.headcount as f64;
@@ -26,8 +30,17 @@ fn close(got: u128, want: f64) -> bool {
 
 #[test]
 fn index_is_exactly_100_at_the_base() {
-    for p in [parts(1, 1.0, 1), parts(1500, 1.37, 12), parts(25, 0.4, 3), parts(9_000_000, 2.9, 480)] {
-        assert_eq!(index(&p, &Bases::from_parts(&p)), Ok(100 * ONE as u128), "{p:?}");
+    for p in [
+        parts(1, 1.0, 1),
+        parts(1500, 1.37, 12),
+        parts(25, 0.4, 3),
+        parts(9_000_000, 2.9, 480),
+    ] {
+        assert_eq!(
+            index(&p, &Bases::from_parts(&p)),
+            Ok(100 * ONE as u128),
+            "{p:?}"
+        );
     }
 }
 
@@ -69,7 +82,11 @@ fn any_zero_part_gives_zero() {
 
 #[test]
 fn a_zero_base_is_an_error() {
-    let b = Bases { headcount: 0, food: ONE as u128, skills: ONE as u128 };
+    let b = Bases {
+        headcount: 0,
+        food: ONE as u128,
+        skills: ONE as u128,
+    };
     assert_eq!(index(&parts(10, 1.0, 1), &b), Err(IndexError::ZeroBase));
 }
 
@@ -84,15 +101,32 @@ fn rebase_leaves_the_index_flat() {
     let idx_before = index(&before, &old).unwrap();
     let new = rebase(&before, &old, &after).unwrap();
     let idx_after = index(&after, &new).unwrap();
-    assert!(close(idx_after, fl(idx_before)), "before {} after {}", fl(idx_before), fl(idx_after));
-    assert_ne!(idx_before, 100 * ONE as u128, "test must start away from 100");
+    assert!(
+        close(idx_after, fl(idx_before)),
+        "before {} after {}",
+        fl(idx_before),
+        fl(idx_after)
+    );
+    assert_ne!(
+        idx_before,
+        100 * ONE as u128,
+        "test must start away from 100"
+    );
 }
 
 #[test]
 fn status_rules() {
     let p = 100 * ONE as u128;
-    assert_eq!(status_for(p, 108 * ONE as u128), Status::Live, "exactly +8% is live");
-    assert_eq!(status_for(p, 92 * ONE as u128), Status::Live, "exactly -8% is live");
+    assert_eq!(
+        status_for(p, 108 * ONE as u128),
+        Status::Live,
+        "exactly +8% is live"
+    );
+    assert_eq!(
+        status_for(p, 92 * ONE as u128),
+        Status::Live,
+        "exactly -8% is live"
+    );
     assert_eq!(status_for(p, 108 * ONE as u128 + 1), Status::Jump);
     assert_eq!(status_for(p, 92 * ONE as u128 - 1), Status::Jump);
     assert_eq!(status_for(p, 0), Status::Extinct);

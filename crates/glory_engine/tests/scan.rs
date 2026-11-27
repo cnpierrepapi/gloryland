@@ -7,14 +7,37 @@ use std::path::{Path, PathBuf};
 
 /// Words that would let the same input give a different world.
 const NOT_IN_LAW_CODE: &[&str] = &[
-    "f32", "f64", "rand", "thread_rng", "getrandom", "SystemTime", "Instant", "HashMap", "HashSet",
+    "f32",
+    "f64",
+    "rand",
+    "thread_rng",
+    "getrandom",
+    "SystemTime",
+    "Instant",
+    "HashMap",
+    "HashSet",
     "RandomState",
 ];
 
 /// Words that would mean perps or market code crept in.
 const NOT_IN_THIS_REPO: &[&str] = &[
-    "pot", "pots", "fee", "fees", "payout", "payouts", "claim", "claims", "leverage", "deposit",
-    "deposits", "position", "positions", "perp", "perps", "faucet", "lamports",
+    "pot",
+    "pots",
+    "fee",
+    "fees",
+    "payout",
+    "payouts",
+    "claim",
+    "claims",
+    "leverage",
+    "deposit",
+    "deposits",
+    "position",
+    "positions",
+    "perp",
+    "perps",
+    "faucet",
+    "lamports",
 ];
 
 fn repo_root() -> PathBuf {
@@ -51,7 +74,9 @@ fn words(text: &str) -> Vec<(usize, String)> {
 fn find(text: &str, banned: &[&str]) -> Vec<String> {
     words(text)
         .into_iter()
-        .filter(|(_, w)| banned.contains(&w.as_str()) || banned.contains(&w.to_lowercase().as_str()))
+        .filter(|(_, w)| {
+            banned.contains(&w.as_str()) || banned.contains(&w.to_lowercase().as_str())
+        })
         .map(|(l, w)| format!("line {l}: {w}"))
         .collect()
 }
@@ -61,15 +86,26 @@ fn the_scanner_catches_planted_code() {
     let planted = "let x: f64 = 1.0;\nlet r = rand::thread_rng();\nlet m: HashMap<u8,u8>;\nlet t = SystemTime::now();";
     assert_eq!(find(planted, NOT_IN_LAW_CODE).len(), 5);
     let money = "fn claim_payout(pot: &mut Pot, fee: u64) {}";
-    assert_eq!(find(money, NOT_IN_THIS_REPO).len(), 3, "claim_payout is one word; pot, Pot, fee");
-    assert!(find("let potato = position_of_camp;", NOT_IN_THIS_REPO).is_empty(), "whole words only");
+    assert_eq!(
+        find(money, NOT_IN_THIS_REPO).len(),
+        3,
+        "claim_payout is one word; pot, Pot, fee"
+    );
+    assert!(
+        find("let potato = position_of_camp;", NOT_IN_THIS_REPO).is_empty(),
+        "whole words only"
+    );
 }
 
 #[test]
 fn law_code_has_no_dice_no_clock_no_floats_no_unordered_maps() {
     let mut srcs = Vec::new();
     for krate in ["glory_math", "glory_index", "glory_engine"] {
-        files(&repo_root().join("crates").join(krate).join("src"), &[".rs"], &mut srcs);
+        files(
+            &repo_root().join("crates").join(krate).join("src"),
+            &[".rs"],
+            &mut srcs,
+        );
     }
     assert!(srcs.len() >= 7, "scanner found too few files: {srcs:?}");
     let mut hits = Vec::new();
@@ -78,7 +114,11 @@ fn law_code_has_no_dice_no_clock_no_floats_no_unordered_maps() {
             hits.push(format!("{}: {h}", f.display()));
         }
     }
-    assert!(hits.is_empty(), "law code must stay deterministic:\n{}", hits.join("\n"));
+    assert!(
+        hits.is_empty(),
+        "law code must stay deterministic:\n{}",
+        hits.join("\n")
+    );
 }
 
 #[test]
@@ -92,5 +132,9 @@ fn this_repo_has_no_money_code() {
             hits.push(format!("{}: {h}", f.display()));
         }
     }
-    assert!(hits.is_empty(), "engine and feed only, no money code:\n{}", hits.join("\n"));
+    assert!(
+        hits.is_empty(),
+        "engine and feed only, no money code:\n{}",
+        hits.join("\n")
+    );
 }

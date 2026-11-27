@@ -10,8 +10,6 @@
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation
 )]
-// STUB (task 1): bodies panic until tasks 2 and 4 write them. Remove this allow then.
-#![allow(unused_variables)]
 
 pub mod fork;
 pub mod log;

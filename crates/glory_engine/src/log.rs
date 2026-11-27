@@ -17,7 +17,9 @@ pub fn replay(
     inputs: &[Input],
     food: &dyn FoodLaw,
 ) -> Result<(World, Vec<Event>), WorldError> {
-    unimplemented!("task 2")
+    let mut world = start.clone();
+    let events = apply(&mut world, inputs, food)?;
+    Ok((world, events))
 }
 
 /// Rebuild from a snapshot (`World::to_bytes`) and the inputs logged after it.
@@ -26,5 +28,23 @@ pub fn replay_from_snapshot(
     inputs_after: &[Input],
     food: &dyn FoodLaw,
 ) -> Result<(World, Vec<Event>), WorldError> {
-    unimplemented!("task 2")
+    let mut world = World::from_bytes(snapshot)?;
+    let events = apply(&mut world, inputs_after, food)?;
+    Ok((world, events))
+}
+
+/// Apply inputs in order. A refused input stops the replay: a log that contains one is invalid.
+fn apply(
+    world: &mut World,
+    inputs: &[Input],
+    food: &dyn FoodLaw,
+) -> Result<Vec<Event>, WorldError> {
+    let mut events = Vec::new();
+    for input in inputs {
+        match *input {
+            Input::Advance { years } => events.extend(world.advance_years(years, food)),
+            Input::Merge { into, from } => events.push(world.merge(into, from)?),
+        }
+    }
+    Ok(events)
 }

@@ -19,12 +19,29 @@ pub enum ForkError {
     OutOfLimits,
     UnknownPeople,
     /// The fork would compute a year past its parent's present, or past any listed ancestor's.
-    PastAncestorPresent { limit: i64 },
+    PastAncestorPresent {
+        limit: i64,
+    },
 }
 
 /// Check a change against the catalogue limits and the world it applies to.
 pub fn validate(change: &Change, world: &World) -> Result<(), ForkError> {
-    unimplemented!("task 2")
+    match *change {
+        Change::FoodScale { people, factor } => {
+            if !(FOOD_SCALE_MIN..=FOOD_SCALE_MAX).contains(&factor) {
+                return Err(ForkError::OutOfLimits);
+            }
+            let alive = usize::try_from(people)
+                .ok()
+                .and_then(|i| world.peoples.get(i))
+                .is_some_and(|p| !p.extinct);
+            if alive {
+                Ok(())
+            } else {
+                Err(ForkError::UnknownPeople)
+            }
+        }
+    }
 }
 
 /// The parent's food law with the fork's change applied from `from_year` on.
@@ -36,12 +53,25 @@ pub struct ForkFood<'a> {
 
 impl FoodLaw for ForkFood<'_> {
     fn food(&self, world: &World, people: u32, year: i64) -> i128 {
-        unimplemented!("task 2")
+        let base = self.inner.food(world, people, year);
+        match self.change {
+            Change::FoodScale {
+                people: target,
+                factor,
+            } if people == target && year >= self.from_year => {
+                // Saturates rather than panics; food security is a ratio near 1, so it never gets close.
+                glory_math::mul(base, factor).unwrap_or(i128::MAX)
+            }
+            _ => base,
+        }
     }
 }
 
 /// A fork may only compute up to `target_year` if no ancestor in `ancestor_presents` (its parent and
 /// every listed world above it) is behind that year. Otherwise it waits.
 pub fn check_present(target_year: i64, ancestor_presents: &[i64]) -> Result<(), ForkError> {
-    unimplemented!("task 2")
+    match ancestor_presents.iter().min() {
+        Some(&limit) if target_year > limit => Err(ForkError::PastAncestorPresent { limit }),
+        _ => Ok(()),
+    }
 }

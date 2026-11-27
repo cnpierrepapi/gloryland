@@ -1,7 +1,7 @@
 //! PLAN test 3: same start + same log = same world, byte for byte; snapshots rebuild exactly;
 //! cutting the same years differently gives the same world.
 
-use glory_engine::log::{replay, replay_from_snapshot, Input};
+use glory_engine::log::{Input, replay, replay_from_snapshot};
 use glory_engine::people::{Constants, People};
 use glory_engine::world::{FlatFood, World};
 use glory_math::ONE;
@@ -45,7 +45,11 @@ fn the_fingerprint_sees_every_change() {
     assert_ne!(w0.state_hash(), w1.state_hash());
     let mut w2 = w1.clone();
     w2.peoples[0].birth_carry += 1;
-    assert_ne!(w1.state_hash(), w2.state_hash(), "a carried fraction is state too");
+    assert_ne!(
+        w1.state_hash(),
+        w2.state_hash(),
+        "a carried fraction is state too"
+    );
 }
 
 #[test]
@@ -79,7 +83,11 @@ fn cutting_the_same_years_differently_gives_the_same_world() {
     let by_one = replay(&start(), &ones, &FOOD).unwrap();
     let mixed = replay(
         &start(),
-        &[Input::Advance { years: 100 }, Input::Advance { years: 1 }, Input::Advance { years: 199 }],
+        &[
+            Input::Advance { years: 100 },
+            Input::Advance { years: 1 },
+            Input::Advance { years: 199 },
+        ],
         &FOOD,
     )
     .unwrap();
@@ -93,5 +101,8 @@ fn cutting_the_same_years_differently_gives_the_same_world() {
 fn merging_an_unknown_or_dead_people_is_refused() {
     let w = start();
     assert!(replay(&w, &[Input::Merge { into: 0, from: 9 }], &FOOD).is_err());
-    assert!(replay(&w, &[Input::Merge { into: 0, from: 0 }], &FOOD).is_err(), "self-merge");
+    assert!(
+        replay(&w, &[Input::Merge { into: 0, from: 0 }], &FOOD).is_err(),
+        "self-merge"
+    );
 }
