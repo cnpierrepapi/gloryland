@@ -1,6 +1,7 @@
 //! People law: births and deaths year by year on an age pyramid (PLAN section 5a), plus splits and
-//! merges (law 4). Food security F scales births by min(1, F)^0.7 and infant and adult risk by
-//! max(1, 1/F)^1.5, calibrated so F = 1 is replacement.
+//! merges (law 4). Food security F scales births by F^0.7 (no cap) and infant and adult risk by
+//! max(1, 1/F)^1.5. Fertility at F = 1 is worked out from the world's Siler row so that each woman
+//! exactly replaces herself (PLAN 5a, changed 27 Nov).
 
 use crate::siler::{self, Siler};
 use glory_math::{ONE, div, exp, mul, pow};
@@ -11,15 +12,21 @@ const GIRLS_PER_205: u64 = 100;
 /// Food security below this counts as this, so hunger risk tops out at 100^1.5 = 1000 times.
 const FOOD_FLOOR: i128 = ONE / 100;
 
+/// Food security above this counts as this. Not a design cap (real values sit near 1): it only
+/// keeps a broken food input from overflowing the maths.
+const FOOD_CEILING: i128 = 100 * ONE;
+
 /// Oldest age tracked; nobody lives past `MAX_AGE - 1`.
 pub const MAX_AGE: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Constants {
     pub siler: Siler,
-    /// Total fertility at full food, fixed point (5.4, Marlowe 2005).
+    /// Total fertility at F = 1, fixed point: calibrated to replacement for `siler` by
+    /// [`Constants::for_row`] (about 4.5 for the average row). The sourced forager mean, 5.4
+    /// (Marlowe 2005), is what this gives with more food than the land needs.
     pub tfr: i128,
-    /// Births scale by min(1, F)^this (0.7).
+    /// Births scale by F^this (0.7).
     pub birth_food_exp: i128,
     /// Infant and adult risk scale by max(1, 1/F)^this (1.5).
     pub hunger_exp: i128,
@@ -32,16 +39,45 @@ pub struct Constants {
 impl Constants {
     /// The main world's constants (average Siler row, his call 27 Nov).
     pub fn main_world() -> Constants {
-        Constants {
-            siler: siler::AVERAGE,
-            tfr: 5_400_000_000_000,
+        Constants::for_row(siler::AVERAGE)
+    }
+
+    /// The main world's constants on another Siler row, with fertility at F = 1 recalibrated to
+    /// replacement for that row.
+    pub fn for_row(siler: Siler) -> Constants {
+        let mut c = Constants {
+            siler,
+            tfr: 0,
             birth_food_exp: 7 * ONE / 10,
             hunger_exp: 3 * ONE / 2,
             split_at: 3_000,
             first_birth_age: 15,
             last_birth_age: 45,
-        }
+        };
+        c.tfr = replacement_tfr(&c);
+        c
     }
+}
+
+/// Total fertility at which, with F = 1, each newborn girl has on average exactly one daughter.
+///
+/// Uses the same yearly death shares as `step_year`, so it is exact for this engine rather than for
+/// the continuous curve: a girl born this year is in cell `a` at the start of year `a` with share
+/// L(a) = (1 - q0)(1 - q1)...(1 - q(a-1)); each woman in a birth-age cell has tfr/years births a year,
+/// 100 in 205 of them girls. Replacement: (100/205) x (tfr/years) x sum of L over the birth ages = 1.
+fn replacement_tfr(c: &Constants) -> i128 {
+    let q = death_shares(&c.siler, ONE);
+    let mut alive = ONE;
+    let mut sum: i128 = 0;
+    for (age, q) in (0u32..).zip(q.iter()) {
+        if (c.first_birth_age..=c.last_birth_age).contains(&age) {
+            sum += alive;
+        }
+        alive = mul(alive, ONE - q).expect("bounded");
+    }
+    let years = i128::from(c.last_birth_age - c.first_birth_age + 1);
+    let girls = i128::from(GIRLS_PER_205);
+    glory_math::mul_div(205 * years * ONE, ONE, girls * sum).expect("sum > 0")
 }
 
 /// One people: counts per whole age, by sex. Fractions of a person carry over to the next year
@@ -130,7 +166,7 @@ impl People {
         let f = food.max(FOOD_FLOOR);
         let hunger = pow(div(ONE, f).expect("f > 0").max(ONE), c.hunger_exp)
             .expect("bounded by the food floor");
-        let fertility = pow(f.min(ONE), c.birth_food_exp).expect("base in (0, 1]");
+        let fertility = pow(f.min(FOOD_CEILING), c.birth_food_exp).expect("base in [0.01, 100]");
 
         // Births.
         let first = usize::try_from(c.first_birth_age).expect("small");
@@ -166,7 +202,8 @@ impl People {
             cells.rotate_right(1);
             cells[0] = 0;
         }
-        let girls = births * GIRLS_PER_205 / 205;
+        // Nearest whole girl to births x 100/205, so the split has no lean either way over the years.
+        let girls = (births * 2 * GIRLS_PER_205 + 205) / 410;
         self.females[0] = girls;
         self.males[0] = births - girls;
 

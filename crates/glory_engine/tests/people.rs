@@ -47,7 +47,10 @@ fn stationary_pyramid_has_exactly_the_headcount() {
 
 /// Mean yearly growth between year 100 and year 300 (skips the start-up wobble).
 fn growth(food: f64) -> f64 {
-    let c = Constants::main_world();
+    growth_with(Constants::main_world(), food)
+}
+
+fn growth_with(c: Constants, food: f64) -> f64 {
     let mut w = World::new(
         vec![People::stationary(
             0,
@@ -162,4 +165,42 @@ fn a_people_over_the_threshold_splits_and_nobody_appears_or_vanishes() {
         }
     }
     assert_eq!(w.headcount() as i64, before + born - died);
+}
+
+#[test]
+fn fertility_at_full_land_is_calibrated_from_the_row() {
+    // PLAN 5a (changed 27 Nov): fertility at F = 1 is whatever makes each woman replace herself under
+    // the world's Siler row. Estimated ~4.5-4.6 children for the average row; the sourced 5.4
+    // (Marlowe 2005) is reached only with more food than the land needs.
+    let avg = share(Constants::main_world().tfr);
+    assert!((4.2..=4.9).contains(&avg), "average row TFR at F=1: {avg}");
+    let kung = share(Constants::for_row(KUNG).tfr);
+    assert!(
+        kung < avg,
+        "!Kung survive better, so replacement needs fewer births: {kung} vs {avg}"
+    );
+    assert_eq!(Constants::for_row(AVERAGE), Constants::main_world());
+}
+
+#[test]
+fn the_kung_row_is_also_replacement_at_full_land() {
+    let r = growth_with(Constants::for_row(KUNG), 1.0);
+    assert!(
+        r.abs() < 0.002,
+        "!Kung row at F=1 should be ~0%/yr, got {:.3}%",
+        r * 100.0
+    );
+}
+
+#[test]
+fn more_food_than_needed_grows_faster_than_full_land() {
+    // The old min(1, F) cap made every F >= 1 the same world. It must not.
+    let full = growth(1.0);
+    let more = growth(1.2);
+    assert!(
+        more > full + 0.002,
+        "F=1.2 {:.3}% vs F=1 {:.3}%",
+        more * 100.0,
+        full * 100.0
+    );
 }
