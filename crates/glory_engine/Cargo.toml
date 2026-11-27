@@ -1,0 +1,10 @@
+[package]
+name = "glory_engine"
+description = "GLORYLAND world engine: laws, event log, replay and forks. No dice."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+glory_math = { path = "../glory_math" }
+glory_index = { path = "../glory_index" }

@@ -1,0 +1,122 @@
+//! PLAN test 5 (people part): the people law against its sources and its calibration targets.
+
+use glory_engine::people::{merge, split, Constants, People, MAX_AGE};
+use glory_engine::siler::{AVERAGE, KUNG};
+use glory_engine::world::{Event, FlatFood, World};
+use glory_math::ONE;
+
+fn share(x: i128) -> f64 {
+    x as f64 / ONE as f64
+}
+
+#[test]
+fn main_world_uses_the_average_row() {
+    assert_eq!(Constants::main_world().siler, AVERAGE);
+}
+
+#[test]
+fn survival_matches_the_sourced_figures() {
+    // Computed 27 Nov from Gurven & Kaplan's rows: average 56.4% reach 15, 35.4% reach 45;
+    // !Kung 58.8% and 38.5%.
+    let avg15 = share(AVERAGE.survival(15));
+    let avg45 = share(AVERAGE.survival(45));
+    let kung15 = share(KUNG.survival(15));
+    let kung45 = share(KUNG.survival(45));
+    assert!((avg15 - 0.564).abs() < 0.003, "average l15 {avg15}");
+    assert!((avg45 - 0.354).abs() < 0.003, "average l45 {avg45}");
+    assert!((kung15 - 0.588).abs() < 0.003, "!Kung l15 {kung15}");
+    assert!((kung45 - 0.385).abs() < 0.003, "!Kung l45 {kung45}");
+    assert_eq!(AVERAGE.survival(0), ONE);
+}
+
+#[test]
+fn stationary_pyramid_has_exactly_the_headcount() {
+    let c = Constants::main_world();
+    for n in [1u64, 25, 1000, 123_457] {
+        let p = People::stationary(0, n, &c);
+        let sum: u64 = p.females.iter().chain(p.males.iter()).sum();
+        assert_eq!(sum, n);
+        assert_eq!(p.headcount(), n);
+    }
+    let p = People::stationary(0, 10_000, &c);
+    assert!(p.females[0] > p.females[30] && p.females[30] > p.females[70], "older cohorts are smaller");
+}
+
+/// Mean yearly growth between year 100 and year 300 (skips the start-up wobble).
+fn growth(food: f64) -> f64 {
+    let c = Constants::main_world();
+    let mut w = World::new(vec![People::stationary(0, 2000, &Constants { split_at: u64::MAX, ..c.clone() })], Constants { split_at: u64::MAX, ..c });
+    let f = FlatFood((food * ONE as f64) as i128);
+    w.advance_years(100, &f);
+    let n100 = w.headcount() as f64;
+    w.advance_years(200, &f);
+    let n300 = w.headcount() as f64;
+    (n300 / n100).powf(1.0 / 200.0) - 1.0
+}
+
+#[test]
+fn full_land_is_replacement() {
+    let r = growth(1.0);
+    assert!(r.abs() < 0.002, "F=1 should be ~0%/yr, got {:.3}%", r * 100.0);
+}
+
+#[test]
+fn plenty_is_kung_like_growth() {
+    let r = growth(1.5);
+    assert!((0.005..=0.015).contains(&r), "F=1.5 should be ~+1%/yr, got {:.3}%", r * 100.0);
+}
+
+#[test]
+fn famine_falls_fast() {
+    let r = growth(0.5);
+    assert!(r < -0.01, "F=0.5 should fall fast, got {:.3}%", r * 100.0);
+}
+
+#[test]
+fn a_starving_band_dies_out_cleanly() {
+    let c = Constants::main_world();
+    let mut w = World::new(vec![People::stationary(0, 30, &c)], c);
+    let events = w.advance_years(300, &FlatFood(3 * ONE / 10));
+    let extinct: Vec<_> = events.iter().filter(|e| matches!(e, Event::Extinct { .. })).collect();
+    assert_eq!(extinct.len(), 1, "extinction is reported exactly once");
+    assert_eq!(w.headcount(), 0);
+    assert!(w.peoples[0].extinct);
+    let after = w.advance_years(10, &FlatFood(2 * ONE));
+    assert!(after.iter().all(|e| !matches!(e, Event::Year { births, .. } if *births > 0)), "no births after extinction");
+}
+
+#[test]
+fn split_and_merge_conserve_every_cell() {
+    let c = Constants::main_world();
+    let p = People::stationary(4, 4321, &c);
+    let (keep, new) = split(&p, 9);
+    assert_eq!(keep.id, 4);
+    assert_eq!(new.id, 9);
+    for a in 0..MAX_AGE {
+        assert_eq!(keep.females[a] + new.females[a], p.females[a]);
+        assert_eq!(keep.males[a] + new.males[a], p.males[a]);
+        assert!(keep.females[a] >= new.females[a], "the keeper gets the larger half");
+    }
+    let back = merge(&keep, &new);
+    assert_eq!(back.id, 4);
+    assert_eq!(back.females, p.females);
+    assert_eq!(back.males, p.males);
+}
+
+#[test]
+fn a_people_over_the_threshold_splits_and_nobody_appears_or_vanishes() {
+    let c = Constants { split_at: 2_500, ..Constants::main_world() };
+    let mut w = World::new(vec![People::stationary(0, 2_400, &c)], c);
+    let before = w.headcount() as i64;
+    let events = w.advance_years(120, &FlatFood(3 * ONE / 2));
+    assert!(events.iter().any(|e| matches!(e, Event::Split { from: 0, .. })), "it should split");
+    assert!(w.peoples.len() >= 2);
+    let (mut born, mut died) = (0i64, 0i64);
+    for e in &events {
+        if let Event::Year { births, deaths, .. } = e {
+            born += *births as i64;
+            died += *deaths as i64;
+        }
+    }
+    assert_eq!(w.headcount() as i64, before + born - died);
+}

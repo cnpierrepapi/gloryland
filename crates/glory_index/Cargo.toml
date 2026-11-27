@@ -1,0 +1,9 @@
+[package]
+name = "glory_index"
+description = "GLORYLAND index: three parts in, index out, and the fixed feed record layout"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+glory_math = { path = "../glory_math" }
