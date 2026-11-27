@@ -81,8 +81,9 @@ fn div_wide(hi: u128, lo: u128, d: u128) -> Option<u128> {
     Some(q)
 }
 
-/// a * b / c with a 256-bit middle, rounded toward zero.
-fn mul_div(a: i128, b: i128, c: i128) -> Result<i128, MathError> {
+/// a * b / c with a 256-bit middle, rounded toward zero. Any scale: the result has the scale of
+/// a * b / c. `Domain` if c is 0, `Overflow` if the result does not fit in an i128.
+pub fn mul_div(a: i128, b: i128, c: i128) -> Result<i128, MathError> {
     if c == 0 {
         return Err(MathError::Domain);
     }

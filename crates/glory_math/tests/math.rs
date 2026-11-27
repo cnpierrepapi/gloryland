@@ -156,3 +156,18 @@ fn pow_matches_reference_for_the_people_law_exponents() {
         }
     }
 }
+
+#[test]
+fn mul_div_keeps_the_full_middle() {
+    // i128::MAX * 3 does not fit in an i128; the 256-bit middle must carry it.
+    assert_eq!(mul_div(i128::MAX, 3, 3), Ok(i128::MAX));
+    assert_eq!(mul_div(i128::MIN, 5, 5), Ok(i128::MIN));
+    assert_eq!(
+        mul_div(10i128.pow(30), 10i128.pow(30), 10i128.pow(24)),
+        Ok(10i128.pow(36))
+    );
+    assert_eq!(mul_div(-7, 2, 3), Ok(-4), "rounds toward zero");
+    assert_eq!(mul_div(7, -2, 3), Ok(-4), "rounds toward zero");
+    assert_eq!(mul_div(1, 1, 0), Err(MathError::Domain));
+    assert_eq!(mul_div(i128::MAX, 2, 1), Err(MathError::Overflow));
+}
