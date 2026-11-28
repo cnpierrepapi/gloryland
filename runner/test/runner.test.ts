@@ -35,7 +35,11 @@ test("names and lines follow the public rules", () => {
   assert.equal(cleanName("x"), null);
   assert.equal(cleanName("abcdefghijklm"), null, "13 letters is too long");
   const long = "We walk ".repeat(40);
-  assert.equal([...cleanLine(long)].length, 140);
+  const cut = cleanLine(long);
+  assert.ok([...cut].length <= 140 && cut.endsWith("…"), cut);
+  assert.ok(long.startsWith(cut.slice(0, -1) + " "), "cut at a space, never mid-word");
+  const luzon = "Our land must grow before our hearths grow crowded. Take the free stretch beside us, and I will share its game with every hand that helps carry it home.";
+  assert.equal(cleanLine(luzon), "Our land must grow before our hearths grow crowded. Take the free stretch beside us, and I will share its game with every hand that helps…");
   assert.equal(cleanLine("go\n\n  east\tnow"), "go east now");
   assert.equal(temperamentFor(7), temperamentFor(1));
 });
@@ -65,6 +69,8 @@ test("prompts never mention the index, the feed or markets", () => {
   assert.ok(text.includes("food security: 1.00"));
   assert.ok(text.includes('- hold: "we stay"'));
   assert.ok(text.includes("a split is not possible now"));
+  assert.ok(text.includes("use your own words") && text.includes("never say them"), "speak in their own words, no modern place names");
+  assert.ok(text.includes("do not quote it"));
 });
 
 // ---- the update's order, with a stand-in engine ----

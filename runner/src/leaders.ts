@@ -66,8 +66,12 @@ export function cleanName(raw: string): string | null {
   return s[0].toUpperCase() + s.slice(1);
 }
 
-/** Public rule for the spoken line: whitespace collapsed, control characters dropped, at most 140 characters. */
+/** Public rule for the spoken line: whitespace collapsed, control characters dropped, at most 140
+ * characters. A longer line is cut at the last space before the limit and ends with "…" (never mid-word). */
 export function cleanLine(raw: string): string {
-  const flat = raw.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim();
-  return [...flat].slice(0, 140).join("");
+  const flat = [...raw.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim()];
+  if (flat.length <= 140) return flat.join("");
+  const head = flat.slice(0, 139).join("");
+  const cut = head.lastIndexOf(" ");
+  return (cut > 0 ? head.slice(0, cut) : head).trimEnd() + "…";
 }

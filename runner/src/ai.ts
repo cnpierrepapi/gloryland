@@ -38,9 +38,11 @@ export class AskError extends Error {
   }
 }
 
+export type Usage = { input_tokens: number; output_tokens: number };
+
 export interface Asker {
-  /** One attempt. Resolves with the parsed reply and its request ID, or throws (an AskError carries the ID). */
-  ask(p: Prompt): Promise<{ value: unknown; requestId: string | null }>;
+  /** One attempt. Resolves with the parsed reply, its request ID and token use, or throws (an AskError carries the ID). */
+  ask(p: Prompt): Promise<{ value: unknown; requestId: string | null; usage?: Usage }>;
 }
 
 export class ClaudeAsker implements Asker {
@@ -50,17 +52,30 @@ export class ClaudeAsker implements Asker {
   }
   async ask(p: Prompt) {
     try {
-      const r = await this.client.messages.parse({
-        model: MODEL,
-        max_tokens: MAX_TOKENS,
-        output_config: { effort: EFFORT, format: zodOutputFormat(schemaFor(p.kind)) },
-        system: p.system,
-        messages: [{ role: "user", content: p.user }],
-      });
-      const requestId = r._request_id ?? null;
+      // Measured 28 Nov: messages.parse() is create().then(rebuild), which drops `_request_id` and has no
+      // withResponse(). So: create() + withResponse() (documented), and the format's own parse() on the
+      // reply text (the SDK's zodOutputFormat docs: "passed directly to .create() ... parse it yourself").
+      const format = zodOutputFormat(schemaFor(p.kind));
+      const { data: r, request_id } = await this.client.messages
+        .create({
+          model: MODEL,
+          max_tokens: MAX_TOKENS,
+          output_config: { effort: EFFORT, format },
+          system: p.system,
+          messages: [{ role: "user", content: p.user }],
+        })
+        .withResponse();
+      const requestId = request_id ?? null;
       if (r.stop_reason === "refusal") throw new AskError("refusal", requestId);
-      if (r.parsed_output == null) throw new AskError(`no parsed output (${r.stop_reason})`, requestId);
-      return { value: r.parsed_output, requestId };
+      const text = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+      let value: unknown;
+      try {
+        value = format.parse(text);
+      } catch (e) {
+        throw new AskError(`reply not readable (${r.stop_reason}): ${(e as Error).message}`, requestId);
+      }
+      const usage = { input_tokens: r.usage.input_tokens, output_tokens: r.usage.output_tokens };
+      return { value, requestId, usage };
     } catch (e) {
       if (e instanceof AskError) throw e;
       const id = e instanceof Anthropic.APIError ? (e.headers?.get("request-id") ?? null) : null;
@@ -69,7 +84,7 @@ export class ClaudeAsker implements Asker {
   }
 }
 
-export type Attempt = { requestId: string | null; ok: boolean; error?: string };
+export type Attempt = { requestId: string | null; ok: boolean; error?: string; usage?: Usage };
 export type Asked<T> = { value: T | null; attempts: Attempt[] };
 
 /** Ask, retry once on any failure (error, refusal, a reply off the schema). `value` is null after two failures. */
@@ -77,13 +92,13 @@ export async function askWithRetry<T>(asker: Asker, p: Prompt): Promise<Asked<T>
   const attempts: Attempt[] = [];
   for (let i = 0; i < 2; i++) {
     try {
-      const { value, requestId } = await asker.ask(p);
+      const { value, requestId, usage } = await asker.ask(p);
       const checked = schemaFor(p.kind).safeParse(value);
       if (!checked.success) {
-        attempts.push({ requestId, ok: false, error: "reply off the schema" });
+        attempts.push({ requestId, ok: false, error: "reply off the schema", usage });
         continue;
       }
-      attempts.push({ requestId, ok: true });
+      attempts.push({ requestId, ok: true, usage });
       return { value: checked.data as T, attempts };
     } catch (e) {
       attempts.push({ requestId: e instanceof AskError ? e.requestId : null, ok: false, error: String((e as Error).message ?? e) });
