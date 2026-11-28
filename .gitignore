@@ -1,2 +1,10 @@
 /target
 **/*.rs.bk
+
+# Session 5 (one repo): never commit secrets, installs, builds or agent files
+secrets/
+node_modules/
+dist/
+CLAUDE.md
+.claude/
+.agents/
