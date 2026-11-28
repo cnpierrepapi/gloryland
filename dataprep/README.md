@@ -11,6 +11,7 @@ the engine never sees them. Run each with `python -I` (isolated mode).
 | `cru_climatology.py <CRU .gz> <out dir> <scratch dir>` | one CRU TS 4.04 variable | its 1961-1990 monthly and annual means on the 0.5 deg grid (for step 6) |
 | `build_orbit.py checks <sources dir> <out dir>` | Laskar La2004, Talento's accepted-solutions file, Krapp's coefficient files and BL91 orbit table | `engine/data/checks/` (`la2004_window.txt`, `talento_f.txt`, `krapp_orbit.csv`): what the orbit tests compare against |
 | `build_orbit.py table <sources dir> <out .bin>` | Laskar La2004, Talento's f | `engine/data/orbit_v1.bin` (its SHA-256 is pinned in `src/orbit.rs`) |
+| `build_glacial_checks.py <talento2021 dir> <out dir>` | Talento & Ganopolski's accepted-solutions file and `Paleodata/co2.mat` | `engine/data/checks/talento_params.txt`, `talento_runs.txt`, `talento_paleo.txt`: what the ice / CO2 / temperature tests compare against |
 | `check_orbit_forcing.py <sources dir>` | Laskar La2004, Talento's f | prints how far f rebuilt from Laskar sits from their published f, at the table's alignment and shifted one kyr either way (a check; writes nothing) |
 
 Rebuilding `map_v1.bin` from the same sources gives the same bytes; a different file fails the engine's
