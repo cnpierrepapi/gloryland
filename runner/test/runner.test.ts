@@ -76,7 +76,7 @@ test("prompts never mention the index, the feed or markets", () => {
 // ---- the update's order, with a stand-in engine ----
 
 function standIn(n: number): Engine & { steps: string[] } {
-  let s: WorldState = { update: 0, year: -300000, sea_level: "-42.88", density_per_100km2: "19.83", state_hash: "h0", log_hash: "l0", events: [], peoples: [] };
+  let s: WorldState = { world_id: "00".repeat(32), update: 0, year: -300000, sea_level: "-42.88", density_per_100km2: "19.83", state_hash: "h0", log_hash: "l0", events: [], peoples: [] };
   const people = (id: number): PeopleState => ({ id, status: "alive", site: id < 11 ? "naledi" : null, headcount: 500, food: "1.0", skills: 1, bases: ["1", "1", "1"], index: "100.000000000000", land_km2: 3000, home: id, cells: [id] });
   let made = false;
   const steps: string[] = [];

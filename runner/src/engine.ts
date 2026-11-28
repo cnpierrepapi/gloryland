@@ -22,6 +22,7 @@ export type PeopleState = {
 export type WorldEvent = { kind: string; year: number; people: number; new_people?: number; cell?: number; into?: number };
 
 export type WorldState = {
+  world_id: string;
   update: number;
   year: number;
   sea_level: string;

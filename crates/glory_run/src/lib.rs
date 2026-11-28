@@ -135,7 +135,29 @@ pub fn apply_update(
     choices: &[(u32, Choice)],
     years: u32,
 ) -> Result<Vec<Event>, RunError> {
+    Ok(apply_update_with_splits(w, bases, choices, years)?.0)
+}
+
+/// A SPLIT's parts, for the feed program: it rebases the keeper on-chain from `before` -> `after` and
+/// starts the new people's feed from `new`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SplitParts {
+    pub people: u32,
+    pub new_people: u32,
+    pub before: Parts,
+    pub after: Parts,
+    pub new: Parts,
+}
+
+/// `apply_update`, also returning each SPLIT's parts.
+pub fn apply_update_with_splits(
+    w: &mut World,
+    bases: &mut Vec<Bases>,
+    choices: &[(u32, Choice)],
+    years: u32,
+) -> Result<(Vec<Event>, Vec<SplitParts>), RunError> {
     let mut events = Vec::new();
+    let mut splits = Vec::new();
     for &(id, c) in choices {
         let i = usize::try_from(id).expect("small");
         let before = parts(w, i);
@@ -150,6 +172,13 @@ pub fn apply_update(
                 return err("new people id out of step with the bases");
             }
             bases.push(Bases::from_parts(&parts(w, n)));
+            splits.push(SplitParts {
+                people: id,
+                new_people,
+                before,
+                after: parts(w, i),
+                new: parts(w, n),
+            });
         }
         events.push(ev);
     }
@@ -158,7 +187,7 @@ pub fn apply_update(
         return err("an automatic split happened; the slice world has none");
     }
     events.extend(ran);
-    Ok(events)
+    Ok((events, splits))
 }
 
 /// One update as logged: the choices (people id order), then its world years.
@@ -315,7 +344,7 @@ pub fn step(dir: &Path, years: u32, choices: &str) -> Result<String, RunError> {
     let chosen = parse_choices(&run.world, choices)?;
     let mut world = run.world.clone();
     let mut bases = run.bases.clone();
-    let events = apply_update(&mut world, &mut bases, &chosen, years)?;
+    let (events, splits) = apply_update_with_splits(&mut world, &mut bases, &chosen, years)?;
     run.world = world;
     run.bases = bases;
     for &(people, choice) in &chosen {
@@ -323,7 +352,7 @@ pub fn step(dir: &Path, years: u32, choices: &str) -> Result<String, RunError> {
     }
     run.log.push(Input::Advance { years });
     run.save()?;
-    Ok(state_json(&run, &events))
+    Ok(state_json_with(&run, &events, &splits))
 }
 
 /// Where each living people's index lands after `years` under each choice, the others holding. Public
@@ -446,7 +475,25 @@ fn event_json(e: &Event) -> String {
     }
 }
 
+fn parts_json(p: &Parts) -> String {
+    format!(
+        "{{\"headcount\":{},\"food\":\"{}\",\"skills\":{}}}",
+        p.headcount,
+        fixed(p.food),
+        p.skills
+    )
+}
+
 fn state_json(run: &Run, events: &[Event]) -> String {
+    state_json_with(run, events, &[])
+}
+
+/// The world id: SHA-256 of the start snapshot (what the feed's config records).
+pub fn world_id() -> [u8; 32] {
+    glory_math::sha256(&start_world().to_bytes())
+}
+
+fn state_json_with(run: &Run, events: &[Event], splits: &[SplitParts]) -> String {
     let w = &run.world;
     let peoples: Vec<String> = w
         .peoples
@@ -485,7 +532,8 @@ fn state_json(run: &Run, events: &[Event]) -> String {
         .collect();
     let events: Vec<String> = events.iter().map(event_json).collect();
     format!(
-        "{{\"update\":{},\"year\":{},\"sea_level\":\"{}\",\"density_per_100km2\":\"{}\",\"state_hash\":\"{}\",\"log_hash\":\"{}\",\"peoples\":[{}],\"events\":[{}]}}",
+        "{{\"world_id\":\"{}\",\"update\":{},\"year\":{},\"sea_level\":\"{}\",\"density_per_100km2\":\"{}\",\"state_hash\":\"{}\",\"log_hash\":\"{}\",\"peoples\":[{}],\"events\":[{}],\"splits\":[{}]}}",
+        hex(&world_id()),
         run.update(),
         w.year,
         fixed_signed(w.sea_level),
@@ -493,6 +541,18 @@ fn state_json(run: &Run, events: &[Event]) -> String {
         hex(&w.state_hash()),
         hex(&run.log_hash()),
         peoples.join(","),
-        events.join(",")
+        events.join(","),
+        splits
+            .iter()
+            .map(|x| format!(
+                "{{\"people\":{},\"new_people\":{},\"before\":{},\"after\":{},\"new\":{}}}",
+                x.people,
+                x.new_people,
+                parts_json(&x.before),
+                parts_json(&x.after),
+                parts_json(&x.new)
+            ))
+            .collect::<Vec<_>>()
+            .join(",")
     )
 }

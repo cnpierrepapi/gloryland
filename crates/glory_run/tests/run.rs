@@ -163,3 +163,45 @@ fn verify_catches_an_edited_log_or_bases() {
     assert!(verify(&d).is_err(), "a changed base is caught");
     fs::remove_dir_all(&d).unwrap();
 }
+
+#[test]
+fn a_split_reports_its_parts_and_the_world_id_is_the_start_fingerprint() {
+    let d = fresh("splits");
+    init(&d).unwrap();
+    let mut c: Vec<String> = (0..11).map(|i| format!("{i}=HOLD")).collect();
+    c[1] = "1=SPLIT".into();
+    let s = step(&d, 5, &c.join(",")).unwrap();
+    let start = fs::read(d.join("start.bin")).unwrap();
+    let id: String = glory_math::sha256(&start)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert!(
+        s.starts_with(&format!("{{\"world_id\":\"{id}\",")),
+        "{}",
+        &s[..120]
+    );
+    let at = s
+        .find("\"splits\":[{\"people\":1,\"new_people\":11,")
+        .expect("split listed");
+    let sp = &s[at..];
+    let hc = |key: &str| -> u64 {
+        let k = sp.find(&format!("\"{key}\":{{\"headcount\":")).unwrap() + key.len() + 16;
+        sp[k..k + sp[k..].find(',').unwrap()].parse().unwrap()
+    };
+    assert_eq!(
+        hc("before"),
+        612,
+        "Olorgesailie's start size (step 1 measured 612)"
+    );
+    assert_eq!(
+        hc("after") + hc("new"),
+        hc("before"),
+        "the split keeps everyone"
+    );
+    assert!(
+        state(&d).unwrap().contains("\"splits\":[]"),
+        "state alone lists no splits"
+    );
+    fs::remove_dir_all(&d).unwrap();
+}

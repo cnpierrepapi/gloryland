@@ -8,6 +8,8 @@ import type { WorldState } from "./engine.ts";
 export type Round = "names" | "choices";
 
 export interface Chain {
+  /** Before an update: whatever the chain needs first (accounts, finishing a half-posted update). */
+  prepare?(state: WorldState): Promise<void>;
   commitPrompts(update: number, round: Round, hash: string, calls: number): Promise<void>;
   commitReplies(update: number, round: Round, hash: string, requestIds: (string | null)[], calls: number): Promise<void>;
   postUpdate(update: number, state: WorldState, nextCommitUnix: number): Promise<void>;

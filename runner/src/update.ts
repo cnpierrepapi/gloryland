@@ -53,6 +53,7 @@ export async function runUpdate(ctx: Ctx): Promise<WorldState> {
   mkdirSync(ctx.dir, { recursive: true });
   if (!ctx.engine.exists()) ctx.engine.init();
   const s = ctx.engine.state();
+  await ctx.chain.prepare?.(s);
   const update = s.update + 1;
   const leaders: Leaders = loadLeaders(ctx.dir);
   const alive = living(s);

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@solana/web3.js": "^1.99.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

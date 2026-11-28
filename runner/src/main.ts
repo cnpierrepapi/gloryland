@@ -6,18 +6,33 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ClaudeAsker } from "./ai.ts";
-import { LocalChain } from "./chain.ts";
+import { LocalChain, type Chain } from "./chain.ts";
 import { nextTick, YEARS_PER_UPDATE } from "./clock.ts";
 import { GloryRun } from "./engine.ts";
+import { loadSupplier, SolanaChain } from "./solana.ts";
+import { PublicKey } from "@solana/web3.js";
 import { ReplyStore } from "./store.ts";
 import { runUpdate, type Ctx } from "./update.ts";
 
 const dir = process.env.GLORY_STATE ?? "./state";
 const bin = process.env.GLORY_RUN ?? "glory_run";
+//   GLORY_CHAIN   "solana" for devnet (else the local log); then SOLANA_RPC, GLORY_FEED_PROGRAM and the
+//                 supplier key (GLORY_SUPPLIER_KEY or GLORY_SUPPLIER_KEYFILE)
+const FEED_PROGRAM = "5EcvJji8Wr5beUCdv2MKCu5VFKe8G12SCfn9JY78RBwC";
+const chain: Chain =
+  process.env.GLORY_CHAIN === "solana"
+    ? new SolanaChain({
+        rpc: process.env.SOLANA_RPC ?? "https://api.devnet.solana.com",
+        supplier: loadSupplier(),
+        program: new PublicKey(process.env.GLORY_FEED_PROGRAM ?? FEED_PROGRAM),
+        dir,
+        years: YEARS_PER_UPDATE,
+      })
+    : new LocalChain(dir);
 const ctx: Ctx = {
   dir,
   engine: new GloryRun(bin, dir, () => existsSync(join(dir, "world.bin"))),
-  chain: new LocalChain(dir),
+  chain,
   asker: new ClaudeAsker(),
   store: new ReplyStore(dir),
   years: YEARS_PER_UPDATE,
