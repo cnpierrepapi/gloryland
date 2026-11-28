@@ -20,3 +20,12 @@ dependencies = [
 [[package]]
 name = "glory_math"
 version = "0.1.0"
+
+[[package]]
+name = "glory_run"
+version = "0.1.0"
+dependencies = [
+ "glory_engine",
+ "glory_index",
+ "glory_math",
+]

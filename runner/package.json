@@ -1,0 +1,22 @@
+{
+  "name": "gloryland-runner",
+  "private": true,
+  "type": "module",
+  "description": "GLORYLAND runner: the 15-minute clock, the AI leaders and posting to the feed. No maths here; glory_run does it.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "start": "node src/main.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
