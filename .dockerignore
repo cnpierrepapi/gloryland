@@ -1,0 +1,11 @@
+.git
+target
+**/node_modules
+web/dist
+web/stills
+web/public/dev
+secrets
+**/*.rs.bk
+CLAUDE.md
+.claude
+.agents
