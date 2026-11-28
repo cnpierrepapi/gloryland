@@ -1,0 +1,19 @@
+{
+  "name": "gloryland-web",
+  "private": true,
+  "type": "module",
+  "description": "GLORYLAND: the 3D world (three.js) and the page shell.",
+  "scripts": {
+    "dev": "vite --port 4321 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 4321 --strictPort"
+  },
+  "dependencies": {
+    "camera-controls": "^3.1.2",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.64.1",
+    "vite": "^8.3.5"
+  }
+}

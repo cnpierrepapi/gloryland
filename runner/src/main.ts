@@ -14,6 +14,8 @@ import { PublicKey } from "@solana/web3.js";
 import { loadPlugins } from "./plugins.ts";
 import { ReplyStore } from "./store.ts";
 import { runUpdate, type Ctx } from "./update.ts";
+import { serve, type HttpPlugin } from "./serve.ts";
+import { readFileSync } from "node:fs";
 
 const dir = process.env.GLORY_STATE ?? "./state";
 const bin = process.env.GLORY_RUN ?? "glory_run";
@@ -41,6 +43,22 @@ const ctx: Ctx = {
   //   GLORY_PLUGINS comma list of plug-in modules (e.g. ../plugins/market/keeper/src/keeper.ts)
   plugins: await loadPlugins(process.env.GLORY_PLUGINS),
 };
+
+// The website and /api/world, when PORT is set (Railway sets it).
+if (process.env.PORT) {
+  serve({
+    port: Number(process.env.PORT),
+    webDist: process.env.GLORY_WEB_DIST ?? "../web/dist",
+    stateDir: dir,
+    plugins: (ctx.plugins ?? []) as HttpPlugin[],
+    chainInfo: async () => {
+      if (!(chain instanceof SolanaChain)) return { cluster: "local" };
+      const f = join(dir, "world.json");
+      const ids = existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")).state.peoples as { id: number }[]).map((p) => p.id) : [];
+      return chain.describe(ids);
+    },
+  });
+}
 
 async function once() {
   const s = await runUpdate(ctx);

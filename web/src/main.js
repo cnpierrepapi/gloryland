@@ -1,0 +1,42 @@
+// GLORYLAND page shell: the floating world, the peoples, the HUD, and the market plug-in's panel.
+import { startWorld } from "./world.js";
+import { createPeople } from "./people.js";
+import { createHud } from "./hud.js";
+import { createMarkets } from "../../plugins/market/ui/panel.js";
+
+const stills = new URLSearchParams(location.search).has("stills");
+const hudEl = document.getElementById("hud");
+hudEl.innerHTML = `<div class="gl-brand"><span class="gl-mark"></span>GLORYLAND</div>
+  <div class="gl-hint">drag to turn · right-drag to slide · scroll to zoom · tap a people</div>`;
+
+const world = await startWorld(document.getElementById("world"), document.getElementById("plates"), { stills });
+
+/** The world as the runner wrote it: the live API, or the local test copy while developing. */
+async function fetchWorld() {
+  for (const url of ["/api/world", "/dev/world.json"]) {
+    try {
+      const r = await fetch(url, { cache: "no-store" });
+      if (!r.ok || !(r.headers.get("content-type") ?? "").includes("json")) continue;
+      const d = await r.json();
+      if (!d.markets) d.markets = await fetch("/dev/markets.json").then((x) => (x.ok ? x.json() : [])).catch(() => []);
+      return d;
+    } catch {}
+  }
+  return null;
+}
+
+let data = null;
+const people = createPeople(world, { onSelect: (id) => window.dispatchEvent(new CustomEvent("gl:select", { detail: id })) });
+const hud = createHud(hudEl);
+const markets = createMarkets(hudEl, { getWorld: () => data, select: (id) => people.select(id) });
+async function refresh() {
+  const d = await fetchWorld();
+  if (!d) return;
+  data = d;
+  people.update(d);
+  hud.update(d);
+}
+await refresh();
+markets.refresh();
+setInterval(refresh, 20000);
+window.__world = { ...world, people, hud, markets };

@@ -1,0 +1,88 @@
+:root {
+  --ink: #1d1430;
+  --teal: #19d3c5;
+  --gold: #ffc93c;
+  --violet: #8a5cff;
+  --sky: #2fa8ff;
+  --rose: #ff4fa3;
+  --display: "Bricolage Grotesque", system-ui, sans-serif;
+  --body: "Instrument Sans", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --glass: rgba(255, 255, 255, 0.76);
+  --shadow: 0 10px 30px rgba(29, 20, 48, 0.16);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #f3dfae; color: var(--ink); font-family: var(--body); }
+#world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* Name plates and speech bubbles (CSS2D): crisp HTML anchored in the world. */
+.gl-plates { position: fixed; inset: 0; pointer-events: none; }
+.gl-plate { pointer-events: auto; cursor: pointer; border: 0; display: grid; gap: 1px; text-align: center; padding: 6px 12px; border-radius: 13px;
+  background: rgba(255, 255, 255, 0.78); backdrop-filter: blur(8px); box-shadow: var(--shadow); color: var(--ink); font-family: var(--body); transition: opacity 0.15s linear; }
+.gl-plate b { font-family: var(--display); font-weight: 800; font-size: 0.98rem; }
+.gl-plate span { font-family: var(--mono); font-size: 0.64rem; color: #5b5170; }
+.gl-plate i { font-style: normal; font-family: var(--mono); font-size: 0.7rem; }
+.gl-plate i.up { color: #0f9f6e; }
+.gl-plate i.down { color: #c2245d; }
+.gl-plate:hover { outline: 3px solid var(--violet); }
+.gl-plates.far .gl-plate span { display: none; }
+.gl-bubble { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translate(-50%, 0); width: max-content; max-width: 250px; pointer-events: none;
+  font-family: var(--body); font-size: 0.8rem; line-height: 1.35; text-align: center; color: var(--ink); background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(6px); padding: 7px 11px; border-radius: 14px 14px 14px 4px; box-shadow: var(--shadow); border-left: 4px solid var(--gold); }
+.gl-bubble.expand { border-left-color: var(--teal); }
+.gl-bubble.split { border-left-color: var(--rose); }
+
+/* The HUD: glass pieces round the edge. */
+.gl-hud { position: fixed; inset: 0; pointer-events: none; }
+.gl-hud > * { pointer-events: auto; }
+.gl-brand { position: absolute; top: 16px; left: 18px; display: flex; align-items: center; gap: 10px; padding: 9px 16px 9px 10px; border-radius: 999px;
+  background: rgba(29, 20, 48, 0.55); color: #fff; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; box-shadow: var(--shadow); }
+.gl-brand .gl-mark { width: 26px; height: 26px; border-radius: 8px; background: conic-gradient(from 200deg, #ffc93c, #ff4fa3, #8a5cff, #19d3c5, #ffc93c); }
+.gl-dial { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); font-family: var(--mono); font-size: 0.78rem; padding: 9px 16px; border-radius: 999px;
+  background: rgba(214, 233, 255, 0.82); backdrop-filter: blur(8px); box-shadow: var(--shadow); white-space: nowrap; }
+.gl-hint { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); font-family: var(--mono); font-size: 0.7rem; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); white-space: nowrap; pointer-events: none; }
+
+/* Glass cards: the Earth panel, a people's dossier, the markets. */
+.gl-card { position: absolute; background: var(--glass); backdrop-filter: blur(12px); border-radius: 20px; padding: 16px 18px; box-shadow: 0 14px 40px rgba(29, 20, 48, 0.18); font-size: 0.86rem; line-height: 1.4; }
+.gl-card h2 { margin: 0; font-family: var(--display); font-weight: 800; font-size: 1.5rem; }
+.gl-card h3 { margin: 0 0 6px; font-family: var(--display); font-weight: 800; font-size: 1rem; }
+.gl-card p { margin: 6px 0; }
+.gl-muted { color: #5b5170; font-size: 0.74rem; }
+.gl-card a { color: #5b2fd6; }
+.gl-earth { left: 18px; bottom: 44px; width: 310px; }
+.gl-earth dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 4px 0 6px; font-family: var(--mono); font-size: 0.74rem; }
+.gl-earth dt { color: #5b5170; }
+.gl-earth dd { margin: 0; text-align: right; font-weight: 600; white-space: nowrap; }
+.gl-earth p { font-size: 0.7rem; color: #5b5170; }
+.gl-dossier { right: 18px; top: 74px; width: min(360px, calc(100vw - 36px)); max-height: calc(100vh - 130px); overflow: auto; border-top: 6px solid var(--people, var(--gold)); }
+.gl-dossier .gl-meta { font-family: var(--mono); font-size: 0.72rem; color: #5b5170; }
+.gl-dossier .gl-temper { font-style: italic; color: #3b2f55; }
+.gl-x { position: absolute; top: 8px; right: 12px; border: 0; background: none; font-size: 1.4rem; cursor: pointer; color: #5b5170; }
+.gl-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 12px; }
+.gl-nums div { display: grid; }
+.gl-nums b { font-family: var(--display); font-weight: 800; font-size: 1.15rem; }
+.gl-nums small { font-size: 0.66rem; color: #5b5170; }
+.gl-said { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.gl-said small { color: #8a80a0; font-family: var(--mono); font-size: 0.64rem; margin-left: 4px; }
+.gl-choice { font-family: var(--mono); font-size: 0.64rem; font-weight: 600; padding: 1px 6px; border-radius: 6px; background: #ffe9a8; }
+.gl-choice.expand { background: #b8f5e8; }
+.gl-choice.split { background: #ffd0e6; }
+.gl-chain { display: inline-block; margin-top: 10px; font-family: var(--mono); font-size: 0.72rem; }
+.gl-markets { right: 18px; bottom: 44px; width: min(380px, calc(100vw - 36px)); max-height: 44vh; overflow: auto; }
+.gl-dossier:not([hidden]) ~ .gl-markets { max-height: 28vh; }
+.gl-markets ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
+.gl-markets li { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; font-size: 0.78rem; }
+.gl-who { border: 0; background: none; padding: 0; text-align: left; font: inherit; font-weight: 600; cursor: pointer; color: var(--ink); }
+.gl-line { font-family: var(--mono); font-size: 0.72rem; }
+.gl-pots { font-family: var(--mono); font-size: 0.66rem; }
+.gl-pots .yes { color: #0f9f6e; font-style: normal; }
+.gl-pots .no { color: #c2245d; font-style: normal; }
+.gl-bets button { border: 0; border-radius: 999px; padding: 3px 8px; margin-left: 2px; font: 600 0.66rem var(--mono); cursor: pointer; background: #b8f5e8; }
+.gl-bets button[data-side="NO"] { background: #ffd0e6; }
+.gl-q { font-size: 0.78rem; }
+.gl-signin { display: flex; gap: 6px; }
+.gl-signin input { flex: 1; min-width: 0; border: 1px solid #d9d0ee; border-radius: 999px; padding: 7px 12px; font: inherit; background: #fff; }
+.gl-signin button { border: 0; border-radius: 999px; padding: 7px 14px; font: 800 0.8rem var(--display); background: var(--ink); color: #fff; cursor: pointer; }
+.gl-wallet { font-family: var(--mono); font-size: 0.74rem; }
+@media (max-width: 900px) { .gl-earth { display: none; } .gl-markets { left: 12px; right: 12px; width: auto; } .gl-dial { font-size: 0.66rem; } }

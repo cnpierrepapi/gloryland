@@ -8,7 +8,9 @@
 // rent; bettors pay for their own stake records.
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
+import { Wallets } from "./wallets.ts";
 
 export const MARKET_PROGRAM = "GF8Ssu8fGsnq1j6ohqs5dvBZrkV3AVe7pPKfErEBRbMB";
 export const FEED_PROGRAM = "5EcvJji8Wr5beUCdv2MKCu5VFKe8G12SCfn9JY78RBwC";
@@ -66,12 +68,21 @@ export class Keeper {
   program: PublicKey;
   feedProgram: PublicKey;
   tag: string;
-  constructor(o: { rpc: string; supplier: Keypair; tag: string; program?: string; feedProgram?: string }) {
+  stateDir: string;
+  wallets: Wallets;
+  constructor(o: { rpc: string; supplier: Keypair; tag: string; stateDir: string; fundLamports?: number; cap?: number; program?: string; feedProgram?: string }) {
     this.conn = new Connection(o.rpc, "confirmed");
     this.supplier = o.supplier;
     this.program = new PublicKey(o.program ?? MARKET_PROGRAM);
     this.feedProgram = new PublicKey(o.feedProgram ?? FEED_PROGRAM);
     this.tag = o.tag;
+    this.stateDir = o.stateDir;
+    this.wallets = new Wallets({ dir: o.stateDir, conn: this.conn, supplier: o.supplier, program: this.program, fundLamports: o.fundLamports ?? 30_000_000, cap: o.cap ?? 15 });
+  }
+
+  /** The plug-in's own web routes (/api/market/*). */
+  http(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+    return this.wallets.http(req, res, url, this.stateDir);
   }
 
   private load(dir: string): Market[] {
@@ -126,6 +137,8 @@ export class Keeper {
       await this.sendAll(`resolve u${x.update}`, resolves);
       for (const m of due) m.resolved = true;
       this.save(x.dir, markets);
+      // The demo accounts' winnings and refunds go straight back to them.
+      await this.wallets.claimAll(due).catch((e) => console.error(`claims failed: ${(e as Error).message}`));
     }
     // 2. Open the next update's markets, one per living people.
     const next = x.update + 1;
@@ -165,5 +178,12 @@ export async function makePlugin(): Promise<Keeper> {
   const raw = process.env.GLORY_SUPPLIER_KEY ?? (process.env.GLORY_SUPPLIER_KEYFILE ? readFileSync(process.env.GLORY_SUPPLIER_KEYFILE, "utf8") : null);
   if (!raw) throw new Error("market keeper: no supplier key");
   const tag = /^[a-z0-9]{1,4}$/.test(process.env.GLORY_RUN_TAG ?? "") ? process.env.GLORY_RUN_TAG! : "w1";
-  return new Keeper({ rpc: process.env.SOLANA_RPC ?? "https://api.devnet.solana.com", supplier: Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw) as number[])), tag });
+  return new Keeper({
+    rpc: process.env.SOLANA_RPC ?? "https://api.devnet.solana.com",
+    supplier: Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw) as number[])),
+    tag,
+    stateDir: process.env.GLORY_STATE ?? "./state",
+    fundLamports: Number(process.env.MARKET_FUND_LAMPORTS ?? 30_000_000),
+    cap: Number(process.env.MARKET_MAX_WALLETS ?? 15),
+  });
 }

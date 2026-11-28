@@ -180,6 +180,16 @@ export class SolanaChain implements Chain {
     return (await this.feedInfo(people))?.latest ?? null;
   }
 
+  /** Where everything lives on chain, for the website's links (no secrets). */
+  async describe(peopleIds: number[]) {
+    const f = join(this.dir, "world_id.txt");
+    if (!existsSync(f)) return { cluster: "devnet", feedProgram: this.program.toBase58() };
+    const w = this.world();
+    const feeds: Record<number, string> = {};
+    for (const id of peopleIds) feeds[id] = (await this.address(feedSeed(w, id))).toBase58();
+    return { cluster: "devnet", feedProgram: this.program.toBase58(), supplier: this.supplier.publicKey.toBase58(), tag: RUN_TAG, worldId: w, config: (await this.address(configSeed(w))).toBase58(), feeds };
+  }
+
   async configUpdate(): Promise<bigint | null> {
     const a = await this.conn.getAccountInfo(await this.address(configSeed(this.world())));
     return a ? a.data.readBigUInt64LE(CONFIG_UPDATE) : null;

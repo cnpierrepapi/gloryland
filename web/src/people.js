@@ -1,0 +1,328 @@
+// The peoples on the island: tinted land, a beacon at each home, a glass name plate, the leader's latest line,
+// and up close the leader and two followers (Quaternius CC0 GLB figures, see public/citizens/CREDITS.txt).
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import { surfaceY } from "./world.js";
+
+/** Who each start people is, in a few words (sources/START_STATE.md). */
+export const SITE_LABEL = {
+  sapiens_north: "early sapiens · Jebel Irhoud",
+  sapiens_east: "early sapiens · Olorgesailie",
+  sapiens_south: "early sapiens · Florisbad",
+  kabwe: "Kabwe people · Broken Hill",
+  naledi: "Homo naledi · Rising Star",
+  neanderthal_early: "early Neanderthals · Steinheim",
+  qesem: "Qesem Cave people · Levant",
+  east_asia: "Hualongdong people · China",
+  java_erectus: "Homo erectus · Java",
+  flores: "Flores people · Mata Menge",
+  luzon: "Kalinga people · Luzon",
+};
+
+export const COLOURS = [0xff4fa3, 0xffc93c, 0x19d3c5, 0x8a5cff, 0xff7a3c, 0x2fa8ff, 0x5ee05e, 0xff3d6e, 0xb8f24a, 0xc77dff, 0x00c2a8, 0xffa8d8, 0xffe14d, 0x6c8cff, 0xff9966, 0x3de0ff];
+export const colourOf = (id) => COLOURS[id % COLOURS.length];
+
+/** A law cell (0.5 degree grid, row 0 at the south pole, column 0 at 180 W) -> its centre. */
+export function cellLatLon(cell) {
+  const row = Math.floor(cell / 720), col = cell % 720;
+  return { lat: -90 + (row + 0.5) / 2, lon: -180 + (col + 0.5) / 2 };
+}
+
+/** Skin tones by home region (deep browns in Africa to lighter in Europe): a public, plain rule for the slice. */
+function skinFor(lat, lon, id) {
+  const pick = (list) => list[id % list.length];
+  if (lat < 22 && lon < 52) return pick([0x4a2c1a, 0x5a3622, 0x6b4129]);
+  if (lat < 38 && lon < 60) return pick([0x8a5a3a, 0x9a6844]);
+  if (lat >= 38 && lon < 60) return pick([0xc89474, 0xb98262]);
+  if (lat > 15 && lon >= 95) return pick([0xb78358, 0xa8754c]);
+  return pick([0x7a4c30, 0x8a5838]);
+}
+const HIDES = [0x8a5a36, 0x9c6b3f, 0x6e4a2e, 0xa8784a, 0x7b5a3c];
+
+// ---- figures: outfit + head + hair rebound onto one skeleton by bone name (technique from the 3D pipeline) ----
+
+let kitPromise = null;
+function loadKit() {
+  kitPromise ??= (async () => {
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const load = (n) => loader.loadAsync(`/citizens/${n}.glb`);
+    const names = ["anims", "male_peasant", "female_peasant", "head_male", "head_female", "hair_long", "hair_buzzed", "hair_beard", "hair_buns", "eyebrows_regular", "eyebrows_female"];
+    const G = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await load(n)])));
+    const clips = Object.fromEntries(G.anims.animations.map((a) => [a.name, a]));
+    const neck = {};
+    for (const g of ["male", "female"]) {
+      const s = G[`head_${g}`].scene;
+      s.updateMatrixWorld(true);
+      let y = 1.5;
+      s.traverse((o) => { if (o.isBone && o.name === "neck_01") y = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).y; });
+      neck[g] = y;
+    }
+    return { G, clips, neck };
+  })();
+  return kitPromise;
+}
+
+/** A material that recolours (tint) and/or keeps only what is above `cut` in bind pose (the base body's head). */
+function patched(mat, { tint, cut, skin }) {
+  const m = mat.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = "varying vec3 vBindPos;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vBindPos = position;");
+    let head = "varying vec3 vBindPos;\n", body = "";
+    if (cut != null) {
+      sh.uniforms.uCut = { value: cut };
+      head += "uniform float uCut;\n";
+      sh.fragmentShader = sh.fragmentShader.replace("void main() {", "void main() {\n if (vBindPos.y < uCut) discard;");
+    }
+    if (tint != null) {
+      sh.uniforms.uTint = { value: new THREE.Color(tint) };
+      head += "uniform vec3 uTint;\n";
+      body += "\n float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); diffuseColor.rgb = uTint * (0.55 + lum * 0.9);";
+    }
+    if (skin != null) {
+      sh.uniforms.uSkin = { value: new THREE.Color(skin) };
+      head += "uniform vec3 uSkin;\n";
+      body += "\n vec3 rel = clamp(diffuseColor.rgb / vec3(0.397, 0.168, 0.080), 0.4, 1.5); rel = mix(vec3(dot(rel, vec3(0.3333))), rel, 0.35); diffuseColor.rgb = uSkin * rel;";
+    }
+    sh.fragmentShader = head + sh.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>" + body);
+  };
+  m.customProgramCacheKey = () => `gl|${cut != null}|${tint != null}|${skin != null}`;
+  return m;
+}
+
+function rebind(root, gltf, fix) {
+  const bones = {};
+  root.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+  const list = [];
+  gltf.scene.traverse((o) => { if (o.isSkinnedMesh) list.push(o); });
+  for (const src of list) {
+    const m = src.clone();
+    const mat = fix(m);
+    if (!mat) continue;
+    m.material = mat;
+    root.add(m);
+    m.bind(new THREE.Skeleton(src.skeleton.bones.map((b) => bones[b.name]), src.skeleton.boneInverses), src.bindMatrix);
+  }
+}
+
+async function makeFigure({ female, skin, cloth, hair, hairTint }) {
+  const kit = await loadKit();
+  const g = female ? "female" : "male";
+  const root = cloneSkinned(kit.G[`${g}_peasant`].scene);
+  const skinCol = new THREE.Color(skin);
+  rebind(root, kit.G[`head_${g}`], (m) => {
+    const n = m.material.name || "";
+    if (/^MI_Hair/.test(n)) return null;
+    if (/^MI_Eye/.test(n)) return m.material;
+    if (m.geometry.attributes.position.count > 3000) return patched(m.material, { cut: kit.neck[g] - 0.02, skin: skinCol });
+    return m.material;
+  });
+  for (const h of [...hair, female ? "eyebrows_female" : "eyebrows_regular"]) rebind(root, kit.G[h], (m) => patched(m.material, { tint: hairTint }));
+  root.traverse((o) => {
+    if (!o.isMesh || o.material?.customProgramCacheKey?.().startsWith("gl|")) return;
+    o.castShadow = true;
+    o.frustumCulled = false;
+    const n = o.material?.name || "";
+    if (/^MI_Regular/.test(n)) o.material = patched(o.material, { skin: skinCol });
+    else if (/Body|Arms|Legs|Belt/.test(o.name)) o.material = patched(o.material, { tint: cloth });
+  });
+  const mixer = new THREE.AnimationMixer(root);
+  const play = (name) => { const c = kit.clips[name]; if (c) mixer.clipAction(c).reset().play(); };
+  return { root, mixer, play };
+}
+
+// ---- the layer ----
+
+export function createPeople(world, { onSelect } = {}) {
+  const { scene, island, terrain, seaLevel, camera, controls } = world;
+  const group = new THREE.Group();
+  island.add(group);
+  const byId = new Map();
+
+  // Law cells and terrain cells share the 0.5 degree lattice: terrain (r, c) of a cell centre.
+  const rcOf = (lat, lon) => [Math.round((lat - terrain.lat0) * 2 - 0.5), Math.round((lon - terrain.lon0) * 2 - 0.5)];
+  const groundAt = (lat, lon) => surfaceY(terrain, seaLevel, ...rcOf(lat, lon));
+  const place = (lat, lon) => world.toWorld(lat, lon).setY(groundAt(lat, lon));
+
+  /** A people's land, draped on the terrain: per cell, eight triangles from its centre to the edge midpoints and
+   *  the corners shared with its neighbours (the land mesh's own heights), drawn just above the land. */
+  function territoryMesh(cells, colour) {
+    const pos = [];
+    const P = (r, c) => world.toWorld(terrain.lat0 + (r + 0.5) / 2, terrain.lon0 + (c + 0.5) / 2).setY(surfaceY(terrain, seaLevel, r, c));
+    for (const cell of cells) {
+      const { lat, lon } = cellLatLon(cell);
+      const [r, c] = rcOf(lat, lon);
+      const C = P(r, c);
+      const ring = [[0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1]].map(([dr, dc]) => {
+        if (dr === 0 || dc === 0) return C.clone().lerp(P(r + dr, c + dc), 0.5);
+        return C.clone().add(P(r + dr, c)).add(P(r, c + dc)).add(P(r + dr, c + dc)).multiplyScalar(0.25);
+      });
+      for (let k = 0; k < 8; k++) {
+        const a = ring[k], b = ring[(k + 1) % 8];
+        pos.push(C.x, C.y + 0.05, C.z, b.x, b.y + 0.05, b.z, a.x, a.y + 0.05, a.z);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    const mat = new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    return new THREE.Mesh(geo, mat);
+  }
+
+  function beacon(colour) {
+    const c = new THREE.Color(colour).multiplyScalar(2.2); // above 1: it blooms
+    const geo = new THREE.CylinderGeometry(0.025, 0.07, 7, 8, 1, true);
+    geo.translate(0, 3.5, 0);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uCol: { value: c }, uFade: { value: 1 } },
+      vertexShader: `varying float vY; void main(){ vY = position.y / 7.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `uniform vec3 uCol; uniform float uFade; varying float vY; void main(){ gl_FragColor = vec4(uCol, (1.0 - vY) * 0.85 * uFade); }`,
+    });
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(geo, mat));
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), new THREE.MeshBasicMaterial({ color: c }));
+    orb.position.y = 0.3;
+    g.add(orb);
+    return g;
+  }
+
+  function plate(p, leader) {
+    const el = document.createElement("button");
+    el.className = "gl-plate";
+    el.innerHTML = "<b></b><span></span><i></i>";
+    el.addEventListener("click", () => select(p.id));
+    const bubble = document.createElement("div");
+    bubble.className = "gl-bubble";
+    bubble.hidden = true;
+    el.append(bubble);
+    return { el, bubble };
+  }
+
+  function label(p, leaders) {
+    const l = leaders[p.id];
+    if (p.site && SITE_LABEL[p.site]) return SITE_LABEL[p.site];
+    const parent = l?.parent != null ? leaders[l.parent]?.name : null;
+    const from = parent ? `split from ${parent}'s people` : "split from another people";
+    return l?.name ? from : `${from} · leader named next update`;
+  }
+
+  async function addFigures(entry, p, home) {
+    const { lat, lon } = home;
+    const skin = skinFor(lat, lon, p.id);
+    const set = [
+      // A short walk from the beacon (inside its glow they could not be seen).
+      { female: p.id % 2 === 0, hair: [p.id % 2 === 0 ? "hair_long" : "hair_buzzed", ...(p.id % 2 ? ["hair_beard"] : [])], off: [0.7, 0.45], play: "Idle_Talking_Loop" },
+      { female: true, hair: ["hair_buns"], off: [0.98, 0.62], play: "Idle_Loop" },
+      { female: false, hair: ["hair_buzzed"], off: [0.5, 0.78], play: "Idle_Loop" },
+    ];
+    const g = new THREE.Group();
+    const base = place(lat, lon);
+    g.position.set(base.x, 0, base.z);
+    for (const [k, s] of set.entries()) {
+      const f = await makeFigure({ female: s.female, skin, cloth: HIDES[(p.id + k) % HIDES.length], hair: s.hair, hairTint: 0x1e1612 });
+      f.root.scale.setScalar(0.5);
+      // Stand on the drawn ground (the faceted surface can sit well above the cell's mean height).
+      f.root.position.set(s.off[0], world.groundY(base.x + s.off[0], base.z + s.off[1]) + 0.01, s.off[1]);
+      f.root.rotation.y = Math.PI * 0.2 + k * 0.9;
+      f.play(s.play);
+      g.add(f.root);
+      entry.mixers.push(f.mixer);
+    }
+    g.visible = false;
+    entry.figures = g;
+    group.add(g);
+  }
+
+  function select(id) {
+    const e = byId.get(id);
+    if (!e) return;
+    const at = e.figures ? e.figures.position.clone().add(new THREE.Vector3(0.7, world.groundY(e.figures.position.x + 0.7, e.figures.position.z + 0.45), 0.45)) : place(e.home.lat, e.home.lon);
+    world.lookAt(at, 4.2);
+    onSelect?.(id);
+  }
+
+  let order = [], turn = 0, lastTurn = 0;
+  function update(data) {
+    const { state, leaders } = data;
+    for (const p of state.peoples) {
+      let e = byId.get(p.id);
+      const alive = p.status === "alive";
+      if (!e && alive) {
+        const home = cellLatLon(p.home);
+        e = { id: p.id, home, mixers: [], cells: "" };
+        e.beacon = beacon(colourOf(p.id));
+        e.beacon.position.copy(place(home.lat, home.lon));
+        group.add(e.beacon);
+        const { el, bubble } = plate(p, leaders[p.id]);
+        e.el = el;
+        e.bubble = bubble;
+        e.plate = new CSS2DObject(el);
+        e.plate.position.copy(place(home.lat, home.lon)).add(new THREE.Vector3(0, 1.4, 0));
+        group.add(e.plate);
+        byId.set(p.id, e);
+        addFigures(e, p, home).catch((err) => console.error("figures", err));
+      }
+      if (!e) continue;
+      const key = p.cells.join(",");
+      if (alive && key !== e.cells) {
+        if (e.land) { group.remove(e.land); e.land.geometry.dispose(); }
+        e.land = territoryMesh(p.cells, colourOf(p.id));
+        group.add(e.land);
+        e.cells = key;
+      }
+      for (const o of [e.beacon, e.plate, e.land, e.figures]) if (o) o.visible = alive && (o !== e.figures || o.visible);
+      const l = leaders[p.id];
+      e.el.querySelector("b").textContent = l?.name ?? "a new people";
+      e.el.querySelector("span").textContent = label(p, leaders);
+      const idx = Number.parseFloat(p.index);
+      const i = e.el.querySelector("i");
+      i.textContent = `index ${idx.toFixed(2)}`;
+      i.className = idx >= 100 ? "up" : "down";
+      const said = l?.said?.at(-1);
+      e.line = said && !said.fallback ? said.line : "";
+      e.choice = said?.choice ?? "HOLD";
+      e.bubble.textContent = e.line;
+      e.bubble.className = `gl-bubble ${e.choice.toLowerCase()}`;
+    }
+    order = [...byId.values()].filter((e) => e.line);
+  }
+
+  const clock = new THREE.Clock();
+  const tmp = new THREE.Vector3();
+  world.onFrame((t) => {
+    const dt = clock.getDelta();
+    const far = controls.distance > 40;
+    document.getElementById("plates").classList.toggle("far", far);
+    for (const e of byId.values()) {
+      for (const m of e.mixers) m.update(dt);
+      const near = camera.position.distanceTo(e.beacon.getWorldPosition(tmp));
+      if (e.figures) e.figures.visible = e.plate.visible && near < 30;
+      // The beacon guides from afar; close in it fades so the people can be seen.
+      e.beacon.children[0].material.uniforms && (e.beacon.children[0].material.uniforms.uFade.value = THREE.MathUtils.smoothstep(near, 4, 14));
+    }
+    // Plates: the nearer one wins where two overlap on screen; the ones behind fade back.
+    const cw = innerWidth, ch = innerHeight, shown = [];
+    const list = [...byId.values()].filter((e) => e.plate.visible).map((e) => {
+      const at = e.plate.getWorldPosition(new THREE.Vector3());
+      const v = at.clone().project(camera);
+      return { e, x: ((v.x + 1) / 2) * cw, y: ((1 - v.y) / 2) * ch, d: camera.position.distanceTo(at), w: e.el.offsetWidth || 160, h: e.el.offsetHeight || 44 };
+    }).sort((a, b) => a.d - b.d);
+    for (const q of list) {
+      const hidden = shown.some((s) => Math.abs(s.x - q.x) < (s.w + q.w) / 2 - 4 && Math.abs(s.y - q.y) < (s.h + q.h) / 2 - 2);
+      if (!hidden) shown.push(q);
+      q.e.el.style.opacity = hidden ? "0.1" : "1";
+      q.e.el.style.pointerEvents = hidden ? "none" : "auto";
+      q.e.hiddenPlate = hidden;
+    }
+    // Far out: one bubble at a time, taking turns every 5 seconds; close in: every bubble in view.
+    if (t - lastTurn > 5) { turn++; lastTurn = t; }
+    const speakers = order.filter((e) => !e.hiddenPlate);
+    for (const e of order) e.bubble.hidden = true;
+    speakers.forEach((e, k) => { e.bubble.hidden = far ? k !== turn % Math.max(1, speakers.length) : !e.line; });
+  });
+
+  return { update, select, byId };
+}
