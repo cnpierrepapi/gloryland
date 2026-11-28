@@ -263,10 +263,14 @@ fn to_count(x: i128) -> u64 {
 }
 
 /// Split a people in two. Every age and sex cell is conserved exactly; the first result keeps the
-/// people's id (the leader line's side) and gets the larger half of any odd cell.
+/// people's id (the leader line's side). Each cell is halved; the odd person of odd cells goes to each
+/// side in turn, in a fixed order (women by age, then men by age; the first stays), so the two sides
+/// differ by at most one person at every size. (Until 28 Nov session 5 the keeper took every odd
+/// person: a band of 30 then sent nobody and 612 sent 43%.)
 pub fn split(p: &People, new_id: u32) -> (People, People) {
     let mut keep = p.clone();
     let mut new = People::empty(new_id);
+    let mut odd_leaves = false;
     for (k, n) in keep
         .females
         .iter_mut()
@@ -274,6 +278,12 @@ pub fn split(p: &People, new_id: u32) -> (People, People) {
         .zip(new.females.iter_mut().chain(new.males.iter_mut()))
     {
         *n = *k / 2;
+        if *k % 2 == 1 {
+            if odd_leaves {
+                *n += 1;
+            }
+            odd_leaves = !odd_leaves;
+        }
         *k -= *n;
     }
     new.extinct = new.headcount() == 0;

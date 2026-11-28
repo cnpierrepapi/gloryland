@@ -51,9 +51,13 @@ fn reference_log() -> Vec<Input> {
 /// the nearest free land), and the snapshot is v3 (map fingerprint, sea level, territories, merged flag,
 /// birth and death totals, split-blocked flag). The people law is unchanged. Same in debug and release.
 /// Was d19b88da...54ed2f (main) and d48233e5...d6b1cb (fork).
-const MAIN: &str = "1e30425d8d8a8a1183b338a09c98aba346092f58e8eb547a5860a6185daa6025";
+/// Re-pinned 28 Nov 2026 (session 5, step 1, his call): a split is now a real half (odd age cells
+/// alternate sides instead of all staying with the keeper). Checked: with the old split and every other
+/// session 5 change in place (LandFood, choices), both values were unchanged; only the split moves them.
+/// Was 1e30425d...daa6025 (main) and cf92d244...c703f81f (fork).
+const MAIN: &str = "29844a43d6d0869d82f441bcbf49462659fd55ef41b5ce263f13f429a418ea00";
 /// Same world, forked after the first two inputs with people 0's food at 0.8.
-const FORK: &str = "cf92d244bd2f693d29e4316bee9c3c87b5054cd48bc50a11dcaf33c9c703f81f";
+const FORK: &str = "a5002e2d9d295658b2d9bb39b83d6bb3729788a3f91e21b6f79cafd22c5619f9";
 
 #[test]
 fn the_reference_world_hashes_to_the_pinned_value() {

@@ -2,7 +2,7 @@
 //! inputs into events.
 
 use crate::START_YEAR;
-use crate::map::{CELLS, MAP_FILE_SHA256, map};
+use crate::map::{CELLS, COLS, MAP_FILE_SHA256, map, row_col};
 use crate::people::{self, Constants, MAX_AGE, People};
 use crate::siler::Siler;
 use std::collections::BTreeSet;
@@ -54,6 +54,32 @@ pub enum Event {
         year: i64,
         people: u32,
     },
+    /// A leader chose EXPAND and the people took this cell.
+    Expanded {
+        year: i64,
+        people: u32,
+        cell: u32,
+    },
+    /// A leader chose EXPAND with no free walkable cell next to the land: acts as HOLD.
+    ExpandBlocked {
+        year: i64,
+        people: u32,
+    },
+    /// A leader chose HOLD.
+    Held {
+        year: i64,
+        people: u32,
+    },
+}
+
+/// A leader's menu each update (his yes, 28 Nov). The AI's reply reaches the engine only as one of these.
+/// SPLIT by choice logs `Split` or, with no free land or too few people to make two, `SplitBlocked`
+/// (every time; the automatic split's once-only flag is not touched) and acts as HOLD.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    Expand,
+    Split,
+    Hold,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,26 +226,95 @@ impl World {
                     }
                     continue;
                 };
-                let new_id = self.next_people_id;
-                self.next_people_id += 1;
-                let (mut keep, new) = people::split(&self.peoples[i], new_id);
-                keep.split_blocked = false;
-                events.push(Event::Split {
-                    year,
-                    from: keep.id,
-                    new_people: new_id,
-                    home: cell,
-                });
-                self.peoples[i] = keep;
-                self.peoples.push(new);
-                self.territories.push(Territory {
-                    home: cell,
-                    cells: vec![cell],
-                });
+                let (keep, new) = people::split(&self.peoples[i], self.next_people_id);
+                events.push(self.found(i, keep, new, cell, year));
             }
             self.year += 1;
         }
         events
+    }
+
+    /// Apply one leader's choice for people `id` now (before the update's years run).
+    ///
+    /// EXPAND takes the free cell next to the territory (a passable step from one of its cells) with
+    /// the most land points at this sea level, then the nearest to the home cell, then the lowest id.
+    /// Nearest = smallest (rows apart x cell height)^2 + (columns apart, the short way round, x the
+    /// home row's cell width)^2. SPLIT is the existing split (every age cell halved, the new people
+    /// on the split rule's cell). HOLD changes nothing.
+    pub fn choose(&mut self, id: u32, choice: Choice) -> Result<Event, WorldError> {
+        let i = self.living_index(id)?;
+        let year = self.year;
+        Ok(match choice {
+            Choice::Hold => Event::Held { year, people: id },
+            Choice::Expand => match self.expand_cell(i) {
+                None => Event::ExpandBlocked { year, people: id },
+                Some(c) => {
+                    let cells = &mut self.territories[i].cells;
+                    let at = cells.binary_search(&c).unwrap_err();
+                    cells.insert(at, c);
+                    Event::Expanded {
+                        year,
+                        people: id,
+                        cell: c,
+                    }
+                }
+            },
+            Choice::Split => {
+                let (keep, new) = people::split(&self.peoples[i], self.next_people_id);
+                match self.free_cell_next_to(i) {
+                    Some(cell) if new.headcount() > 0 => self.found(i, keep, new, cell, year),
+                    _ => Event::SplitBlocked { year, people: id },
+                }
+            }
+        })
+    }
+
+    /// A split lands: people `i` becomes `keep`, `new` takes the next id and the one cell `cell`.
+    fn found(&mut self, i: usize, mut keep: People, new: People, cell: u32, year: i64) -> Event {
+        let new_id = self.next_people_id;
+        debug_assert_eq!(new.id, new_id);
+        self.next_people_id += 1;
+        keep.split_blocked = false;
+        let ev = Event::Split {
+            year,
+            from: keep.id,
+            new_people: new_id,
+            home: cell,
+        };
+        self.peoples[i] = keep;
+        self.peoples.push(new);
+        self.territories.push(Territory {
+            home: cell,
+            cells: vec![cell],
+        });
+        ev
+    }
+
+    /// EXPAND's cell for people at index `i` (the rule is on `choose`).
+    fn expand_cell(&self, i: usize) -> Option<u32> {
+        let mp = map();
+        let taken = self.taken();
+        let t = &self.territories[i];
+        let (hr, hc) = row_col(t.home);
+        let ns = i128::from(mp.north_south_metres());
+        let ew = i128::from(mp.east_west_metres(hr));
+        let mut best: Option<(i128, i128, u32)> = None;
+        for &from in &t.cells {
+            for (n, _) in mp.neighbours(from) {
+                if taken.contains(&n) || !mp.passable(from, n, self.sea_level) {
+                    continue;
+                }
+                let (r, c) = row_col(n);
+                let dy = i128::from(r.abs_diff(hr)) * ns;
+                let cols = c.abs_diff(hc);
+                let dx = i128::from(cols.min(COLS - cols)) * ew;
+                let key = (-mp.land_points(n, self.sea_level), dy * dy + dx * dx, n);
+                if best.is_none_or(|b| key < b) {
+                    best = Some(key);
+                }
+            }
+        }
+        best.map(|k| k.2)
     }
 
     /// Every cell held by any people.

@@ -243,6 +243,19 @@ impl Map {
         self.east_west_m[usize::try_from(row).expect("small")]
     }
 
+    /// Height of every cell north to south, in metres.
+    pub fn north_south_metres(&self) -> u32 {
+        self.north_south_m
+    }
+
+    /// The cell's land area in whole square metres at `sea_level`: its width x height x the share of its
+    /// 900 points above the sea (rounded down).
+    pub fn land_m2(&self, c: u32, sea_level: i128) -> i128 {
+        let (row, _) = row_col(c);
+        let full = i128::from(self.east_west_metres(row)) * i128::from(self.north_south_m);
+        full * self.land_points(c, sea_level) / (POINTS * ONE)
+    }
+
     /// The cell's neighbours with the distance to each centre in whole metres, in (distance, id) order.
     /// Eight away from the poles, five on the first and last rows; columns wrap round the world.
     pub fn neighbours(&self, c: u32) -> Vec<(u32, u32)> {

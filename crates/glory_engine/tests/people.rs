@@ -143,14 +143,37 @@ fn split_and_merge_conserve_every_cell() {
         assert_eq!(keep.females[a] + new.females[a], p.females[a]);
         assert_eq!(keep.males[a] + new.males[a], p.males[a]);
         assert!(
-            keep.females[a] >= new.females[a],
-            "the keeper gets the larger half"
+            keep.females[a].abs_diff(new.females[a]) <= 1
+                && keep.males[a].abs_diff(new.males[a]) <= 1,
+            "each cell is halved, the odd person to one side"
         );
     }
     let back = merge(&keep, &new);
     assert_eq!(back.id, 4);
     assert_eq!(back.females, p.females);
     assert_eq!(back.males, p.males);
+}
+
+/// Session 5 (his call 28 Nov): a split is a real half at every size. Until then the keeper took the
+/// larger half of every odd age cell, so (measured) a band of 30 sent nobody, 100 sent 2, 612 sent
+/// 43.3% and 3,000 sent 48.5%. Now odd cells alternate in a fixed order (women by age, then men by
+/// age): the first odd cell's extra person stays, the next one's leaves, and so on.
+#[test]
+fn a_split_is_a_half_at_every_size() {
+    let c = Constants::main_world();
+    for n in [2u64, 3, 30, 31, 100, 300, 404, 612, 1_000, 3_000, 3_001] {
+        let p = People::stationary(0, n, &c);
+        let (keep, new) = split(&p, 1);
+        assert_eq!(keep.headcount() + new.headcount(), n);
+        assert!(
+            keep.headcount() >= new.headcount() && keep.headcount() - new.headcount() <= 1,
+            "size {n}: keeper {} leaves {}",
+            keep.headcount(),
+            new.headcount()
+        );
+    }
+    let (keep, new) = split(&People::stationary(0, 30, &c), 1);
+    assert_eq!((keep.headcount(), new.headcount()), (15, 15));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! The move list (PLAN section 6): the logged inputs that drive a world. Laws are pure, so the start
-//! state plus this list rebuilds any moment. AI decisions join this list in a later session.
+//! state plus this list rebuilds any moment. AI leaders' choices are `Choose` inputs (session 5).
 
-use crate::world::{Event, FoodLaw, World, WorldError};
+use crate::world::{Choice, Event, FoodLaw, World, WorldError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Input {
@@ -9,6 +9,9 @@ pub enum Input {
     Advance { years: u32 },
     /// Two peoples become one (chosen by their AI people when they meet).
     Merge { into: u32, from: u32 },
+    /// A leader's choice for its people, applied when it is read (session 5: logged before the
+    /// update's `Advance`, in people-id order).
+    Choose { people: u32, choice: Choice },
 }
 
 /// Replay `inputs` on a copy of `start`. Returns the world and every event, in order.
@@ -44,6 +47,7 @@ fn apply(
         match *input {
             Input::Advance { years } => events.extend(world.advance_years(years, food)),
             Input::Merge { into, from } => events.push(world.merge(into, from)?),
+            Input::Choose { people, choice } => events.push(world.choose(people, choice)?),
         }
     }
     Ok(events)

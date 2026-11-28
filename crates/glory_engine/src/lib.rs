@@ -11,6 +11,7 @@
     clippy::cast_possible_truncation
 )]
 
+pub mod food;
 pub mod fork;
 pub mod glacial;
 pub mod log;
