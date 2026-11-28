@@ -14,6 +14,7 @@ import { closeTime, nextTick } from "./clock.ts";
 import { living, type Choice, type Engine, type WorldState } from "./engine.ts";
 import { cleanLine, cleanName, ensureLeader, loadLeaders, saveLeaders, type Leaders } from "./leaders.ts";
 import { choicePrompt, namingPrompt, type ChoiceReply, type NameReply, type Prompt } from "./prompts.ts";
+import { tellPlugins, type Plugin } from "./plugins.ts";
 import type { ReplyStore } from "./store.ts";
 
 export type Ctx = {
@@ -24,6 +25,7 @@ export type Ctx = {
   store: ReplyStore;
   years: number;
   now: () => number;
+  plugins?: Plugin[];
 };
 
 /** One round of calls: commit the prompts, ask (or reuse stored replies), commit the replies. */
@@ -89,6 +91,7 @@ export async function runUpdate(ctx: Ctx): Promise<WorldState> {
   const tick = nextTick(ctx.now());
   await ctx.chain.postUpdate(update, after, Math.floor(tick / 1000));
   writeWorld(ctx.dir, after, leaders, tick, ctx.years);
+  await tellPlugins(ctx.plugins ?? [], { update, state: after, nextTickMs: tick, dir: ctx.dir });
   return after;
 }
 

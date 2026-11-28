@@ -1,0 +1,20 @@
+{
+  "name": "gloryland-market-keeper",
+  "private": true,
+  "type": "module",
+  "description": "GLORYLAND market plug-in keeper: opens each update's markets and resolves the last ones. Money code lives only under plugins/.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.99.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3"
+  }
+}

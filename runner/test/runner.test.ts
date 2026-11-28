@@ -180,3 +180,20 @@ test("a split's new people gets a leader, named before its first choice", async 
   assert.equal(loadLeaders(dir)[2].parent, 0);
   rmSync(dir, { recursive: true });
 });
+
+test("plug-ins hear every posted update, and a failing one never stops the feed", async () => {
+  const { dir, log, ctx } = setup(replyFor("HOLD"), 2);
+  const heard: number[] = [];
+  const errors: string[] = [];
+  const { tellPlugins } = await import("../src/plugins.ts");
+  ctx.plugins = [
+    { name: "boom", async afterUpdate() { throw new Error("plug-in down"); } },
+    { name: "ear", async afterUpdate(x) { heard.push(x.update); log.push(`plugin u${x.update}`); } },
+  ];
+  await runUpdate(ctx);
+  assert.deepEqual(heard, [1]);
+  assert.ok(log.indexOf("plugin u1") > log.indexOf("update u1"), "after the update is posted");
+  await tellPlugins([{ name: "x", async afterUpdate() { throw new Error("nope"); } }], { update: 9, state: {} as WorldState, nextTickMs: 0, dir }, (s) => errors.push(s));
+  assert.match(errors[0], /plug-in x failed after update 9: nope/);
+  rmSync(dir, { recursive: true });
+});

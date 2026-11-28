@@ -1,0 +1,169 @@
+// The market plug-in's keeper (session 5): after every update it resolves that update's markets from the
+// feed and opens the next update's markets, one per living people. It plugs into the runner through the
+// runner's neutral after-update hook (runner/src/plugins.ts); the runner itself holds no money code.
+//
+// Public rules (his calls, 28 Nov): a market asks "will people X's index be at least LINE after update N?",
+// LINE = the index now + 1%, rounded to 0.01; bets close 60 seconds before update N; settled only from the
+// glory_feed account (plugins/market/program). The supplier key creates the market accounts and pays their
+// rent; bettors pay for their own stake records.
+import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const MARKET_PROGRAM = "GF8Ssu8fGsnq1j6ohqs5dvBZrkV3AVe7pPKfErEBRbMB";
+export const FEED_PROGRAM = "5EcvJji8Wr5beUCdv2MKCu5VFKe8G12SCfn9JY78RBwC";
+export const MARKET_LEN = 170;
+const ONE = 10n ** 12n;
+const CENT = 10n ** 10n; // 0.01 at 10^12
+
+type People = { id: number; status: string; index: string };
+type State = { world_id: string; update: number; peoples: People[] };
+export type AfterUpdate = { update: number; state: State; nextTickMs: number; dir: string };
+export type Market = { address: string; people: number; update: number; line: string; closeUnix: number; resolved: boolean };
+
+export function fixedToBig(s: string): bigint {
+  const m = /^(\d+)\.(\d{12})$/.exec(s);
+  if (!m) throw new Error(`not a 12-place fixed number: ${s}`);
+  return BigInt(m[1]) * ONE + BigInt(m[2]);
+}
+
+export const bigToFixed = (v: bigint) => `${v / ONE}.${(v % ONE).toString().padStart(12, "0")}`;
+
+/** LINE = index x 1.01, rounded to the nearest 0.01 (halves up). Exact integers throughout. */
+export function lineFor(index: string): bigint {
+  const x = fixedToBig(index) * 101n; // the line x 100
+  const d = 100n * CENT;
+  return ((x + d / 2n) / d) * CENT;
+}
+
+export const marketSeed = (tag: string, world: string, people: number, update: number) => `mk-${tag}-${world.slice(0, 8)}-${people}-${update}`;
+/** glory_feed's public address rule (runner/src/solana.ts). */
+export const feedSeed = (tag: string, world: string, people: number) => `gf-${tag}-${world.slice(0, 8)}-${people}`;
+
+export function createMarketData(update: number, line: bigint, closeUnix: number): Buffer {
+  const b = Buffer.alloc(1 + 8 + 16 + 8);
+  b[0] = 0;
+  b.writeBigUInt64LE(BigInt(update), 1);
+  b.writeBigUInt64LE(line & ((1n << 64n) - 1n), 9);
+  b.writeBigUInt64LE(line >> 64n, 17);
+  b.writeBigInt64LE(BigInt(closeUnix), 25);
+  return b;
+}
+
+function txSize(tx: Transaction): number {
+  try {
+    return tx.serializeMessage().length + 1 + 64;
+  } catch (e) {
+    if (e instanceof RangeError) return Number.POSITIVE_INFINITY;
+    throw e;
+  }
+}
+
+export class Keeper {
+  name = "market";
+  conn: Connection;
+  supplier: Keypair;
+  program: PublicKey;
+  feedProgram: PublicKey;
+  tag: string;
+  constructor(o: { rpc: string; supplier: Keypair; tag: string; program?: string; feedProgram?: string }) {
+    this.conn = new Connection(o.rpc, "confirmed");
+    this.supplier = o.supplier;
+    this.program = new PublicKey(o.program ?? MARKET_PROGRAM);
+    this.feedProgram = new PublicKey(o.feedProgram ?? FEED_PROGRAM);
+    this.tag = o.tag;
+  }
+
+  private load(dir: string): Market[] {
+    const f = join(dir, "markets.json");
+    return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as Market[]) : [];
+  }
+
+  private save(dir: string, m: Market[]) {
+    writeFileSync(join(dir, "markets.json"), JSON.stringify(m, null, 1));
+  }
+
+  /** Send instruction groups in as few transactions as fit (1,232 bytes), a short pause between them. */
+  private async sendAll(label: string, groups: TransactionInstruction[][]) {
+    let i = 0;
+    while (i < groups.length) {
+      let n = groups.length - i;
+      for (;;) {
+        const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...groups.slice(i, i + n).flat());
+        tx.feePayer = this.supplier.publicKey;
+        tx.recentBlockhash = PublicKey.default.toBase58();
+        if (txSize(tx) <= 1232 || n === 1) break;
+        n--;
+      }
+      const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...groups.slice(i, i + n).flat());
+      const sig = await sendAndConfirmTransaction(this.conn, tx, [this.supplier], { commitment: "confirmed" });
+      console.log(`${label} ${i}..${i + n - 1}: ${sig}`);
+      i += n;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+
+  async afterUpdate(x: AfterUpdate) {
+    const w = x.state.world_id;
+    const markets = this.load(x.dir);
+    // 1. Settle this update's markets from the feed.
+    const due = markets.filter((m) => m.update === x.update && !m.resolved);
+    const resolves: TransactionInstruction[][] = [];
+    for (const m of due) {
+      const feed = await PublicKey.createWithSeed(this.supplier.publicKey, feedSeed(this.tag, w, m.people), this.feedProgram);
+      resolves.push([
+        new TransactionInstruction({
+          programId: this.program,
+          keys: [
+            { pubkey: new PublicKey(m.address), isSigner: false, isWritable: true },
+            { pubkey: feed, isSigner: false, isWritable: false },
+          ],
+          data: Buffer.from([2]),
+        }),
+      ]);
+    }
+    if (resolves.length) {
+      await this.sendAll(`resolve u${x.update}`, resolves);
+      for (const m of due) m.resolved = true;
+      this.save(x.dir, markets);
+    }
+    // 2. Open the next update's markets, one per living people.
+    const next = x.update + 1;
+    const closeUnix = Math.floor(x.nextTickMs / 1000) - 60;
+    const rent = await this.conn.getMinimumBalanceForRentExemption(MARKET_LEN);
+    const opens: TransactionInstruction[][] = [];
+    const fresh: Market[] = [];
+    for (const p of x.state.peoples.filter((q) => q.status === "alive")) {
+      if (markets.some((m) => m.people === p.id && m.update === next)) continue;
+      const seed = marketSeed(this.tag, w, p.id, next);
+      const address = await PublicKey.createWithSeed(this.supplier.publicKey, seed, this.program);
+      const feed = await PublicKey.createWithSeed(this.supplier.publicKey, feedSeed(this.tag, w, p.id), this.feedProgram);
+      const line = lineFor(p.index);
+      opens.push([
+        SystemProgram.createAccountWithSeed({ fromPubkey: this.supplier.publicKey, newAccountPubkey: address, basePubkey: this.supplier.publicKey, seed, lamports: rent, space: MARKET_LEN, programId: this.program }),
+        new TransactionInstruction({
+          programId: this.program,
+          keys: [
+            { pubkey: address, isSigner: false, isWritable: true },
+            { pubkey: this.supplier.publicKey, isSigner: true, isWritable: false },
+            { pubkey: feed, isSigner: false, isWritable: false },
+          ],
+          data: createMarketData(next, line, closeUnix),
+        }),
+      ]);
+      fresh.push({ address: address.toBase58(), people: p.id, update: next, line: bigToFixed(line), closeUnix, resolved: false });
+    }
+    if (opens.length) {
+      await this.sendAll(`open markets u${next}`, opens);
+      this.save(x.dir, [...markets, ...fresh]);
+    }
+  }
+}
+
+/** The plug-in the runner loads (GLORY_PLUGINS). Same supplier key and run tag as the runner. */
+export async function makePlugin(): Promise<Keeper> {
+  const raw = process.env.GLORY_SUPPLIER_KEY ?? (process.env.GLORY_SUPPLIER_KEYFILE ? readFileSync(process.env.GLORY_SUPPLIER_KEYFILE, "utf8") : null);
+  if (!raw) throw new Error("market keeper: no supplier key");
+  const tag = /^[a-z0-9]{1,4}$/.test(process.env.GLORY_RUN_TAG ?? "") ? process.env.GLORY_RUN_TAG! : "w1";
+  return new Keeper({ rpc: process.env.SOLANA_RPC ?? "https://api.devnet.solana.com", supplier: Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw) as number[])), tag });
+}

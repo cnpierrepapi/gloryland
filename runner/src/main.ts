@@ -11,6 +11,7 @@ import { nextTick, YEARS_PER_UPDATE } from "./clock.ts";
 import { GloryRun } from "./engine.ts";
 import { loadSupplier, SolanaChain } from "./solana.ts";
 import { PublicKey } from "@solana/web3.js";
+import { loadPlugins } from "./plugins.ts";
 import { ReplyStore } from "./store.ts";
 import { runUpdate, type Ctx } from "./update.ts";
 
@@ -37,6 +38,8 @@ const ctx: Ctx = {
   store: new ReplyStore(dir),
   years: YEARS_PER_UPDATE,
   now: () => Date.now(),
+  //   GLORY_PLUGINS comma list of plug-in modules (e.g. ../plugins/market/keeper/src/keeper.ts)
+  plugins: await loadPlugins(process.env.GLORY_PLUGINS),
 };
 
 async function once() {
