@@ -34,10 +34,12 @@ fn reference_log() -> Vec<Input> {
     ]
 }
 
-/// Pinned 27 Nov 2026 (task 4: people law calibrated to replacement).
-const MAIN: &str = "990e2291d78f259010abb8a8cdd329284fe1fb9dd540424baedb0e233c8df3c2";
+/// Pinned 27 Nov 2026 (task 4: people law calibrated to replacement); re-pinned 28 Nov 2026: girls
+/// now carry their fraction year to year instead of rounding each year (error log #8), and the
+/// snapshot is v2 with the girl carry in it. Was 990e2291...df3c2 (main) and 9ad29149...91baf (fork).
+const MAIN: &str = "d19b88da8dbfc8db21be8b3e478487c05a5ff07730f932e025171f9dfe54ed2f";
 /// Same world, forked after the first two inputs with people 0's food at 0.8.
-const FORK: &str = "9ad29149c6049850ca6f2c7d5cb0520058c17c2c59450a07fd3a4ce6e3591baf";
+const FORK: &str = "d48233e58d23ee2cc09f3bf2b78caa62770e9f81362aeac039abbae9f8d6b1cb";
 
 #[test]
 fn the_reference_world_hashes_to_the_pinned_value() {

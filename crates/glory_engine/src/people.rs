@@ -90,6 +90,8 @@ pub struct People {
     /// Fixed-point fractions of a birth and of deaths carried into next year.
     pub birth_carry: i128,
     pub death_carry: i128,
+    /// Girls owed but not yet born, in 205ths of a girl (each birth owes 100/205 of a girl).
+    pub girl_carry: u64,
     pub extinct: bool,
 }
 
@@ -142,6 +144,7 @@ impl People {
             males: [0; MAX_AGE],
             birth_carry: 0,
             death_carry: 0,
+            girl_carry: 0,
             extinct: false,
         }
     }
@@ -202,8 +205,13 @@ impl People {
             cells.rotate_right(1);
             cells[0] = 0;
         }
-        // Nearest whole girl to births x 100/205, so the split has no lean either way over the years.
-        let girls = (births * 2 * GIRLS_PER_205 + 205) / 410;
+        // Each birth owes 100/205 of a girl; whole girls are born as the owed amount passes each whole
+        // one and the rest carries to next year, so over the years exactly 100 in 205 births are girls
+        // at every size. (Until 28 Nov this rounded each year to the nearest girl, which made every
+        // 1-birth year a boy and killed small bands: error log #8.) Never more girls than births.
+        let owed_girls = births * GIRLS_PER_205 + self.girl_carry;
+        let girls = (owed_girls / 205).min(births);
+        self.girl_carry = owed_girls - girls * 205;
         self.females[0] = girls;
         self.males[0] = births - girls;
 
@@ -265,6 +273,7 @@ pub fn merge(a: &People, b: &People) -> People {
     }
     m.birth_carry += b.birth_carry;
     m.death_carry = (m.death_carry + b.death_carry).min(ONE - 1);
+    m.girl_carry += b.girl_carry;
     m.extinct = m.headcount() == 0;
     m
 }

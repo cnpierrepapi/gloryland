@@ -63,7 +63,8 @@ pub struct World {
 
 /// Snapshot format: these 4 bytes, then a little-endian u16 version.
 const MAGIC: &[u8; 4] = b"GLWD";
-const SNAPSHOT_VERSION: u16 = 1;
+/// v2 (28 Nov 2026): adds each people's girl carry. v1 is retired (nothing was ever published in it).
+const SNAPSHOT_VERSION: u16 = 2;
 
 impl World {
     /// A world at `START_YEAR` with these peoples (ids must be 0..n in order).
@@ -155,6 +156,7 @@ impl World {
         gone.males = [0; MAX_AGE];
         gone.birth_carry = 0;
         gone.death_carry = 0;
+        gone.girl_carry = 0;
         gone.extinct = true;
         Ok(Event::Merged {
             year: self.year,
@@ -180,9 +182,10 @@ impl World {
     /// Exact bytes of the whole state (the snapshot format). All numbers little-endian:
     /// magic "GLWD", u16 version, i64 year, u32 next id, the constants (Siler a1 b1 a2 a3 b3, tfr,
     /// birth and hunger exponents as i128; split_at u64; birth ages u32 u32), u32 people count, then
-    /// per people: u32 id, u8 extinct, i128 birth and death carries, 100 u64 females, 100 u64 males.
+    /// per people: u32 id, u8 extinct, i128 birth and death carries, u64 girl carry, 100 u64 females,
+    /// 100 u64 males.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(166 + self.peoples.len() * (37 + 16 * MAX_AGE));
+        let mut b = Vec::with_capacity(166 + self.peoples.len() * (45 + 16 * MAX_AGE));
         b.extend_from_slice(MAGIC);
         b.extend_from_slice(&SNAPSHOT_VERSION.to_le_bytes());
         b.extend_from_slice(&self.year.to_le_bytes());
@@ -211,6 +214,7 @@ impl World {
             b.push(u8::from(p.extinct));
             b.extend_from_slice(&p.birth_carry.to_le_bytes());
             b.extend_from_slice(&p.death_carry.to_le_bytes());
+            b.extend_from_slice(&p.girl_carry.to_le_bytes());
             for v in p.females.iter().chain(p.males.iter()) {
                 b.extend_from_slice(&v.to_le_bytes());
             }
@@ -256,6 +260,7 @@ impl World {
             };
             let birth_carry = i128::from_le_bytes(r.take()?);
             let death_carry = i128::from_le_bytes(r.take()?);
+            let girl_carry = u64::from_le_bytes(r.take()?);
             let mut females = [0u64; MAX_AGE];
             let mut males = [0u64; MAX_AGE];
             for slot in females.iter_mut().chain(males.iter_mut()) {
@@ -270,6 +275,7 @@ impl World {
                 males,
                 birth_carry,
                 death_carry,
+                girl_carry,
                 extinct,
             });
         }

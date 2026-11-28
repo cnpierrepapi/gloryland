@@ -204,3 +204,72 @@ fn more_food_than_needed_grows_faster_than_full_land() {
         full * 100.0
     );
 }
+
+// ---- Session 2 sweep: the girl rounding bug (error log #8) ----
+
+/// Runs one people (no splits) at full land for `years`; returns the girl share of all births and
+/// whether it died out.
+fn births_by_sex(start: u64, years: u32) -> (f64, bool) {
+    let c = Constants::main_world();
+    let mut p = People::stationary(0, start, &c);
+    let (mut girls, mut boys) = (0u64, 0u64);
+    for _ in 0..years {
+        let out = p.step_year(ONE, &c);
+        girls += p.females[0];
+        boys += p.males[0];
+        if out.went_extinct {
+            return (girls as f64 / (girls + boys).max(1) as f64, true);
+        }
+    }
+    (girls as f64 / (girls + boys).max(1) as f64, false)
+}
+
+#[test]
+fn girls_are_100_in_205_births_at_every_size() {
+    for start in [30u64, 100, 300, 3_000] {
+        let (share, _) = births_by_sex(start, 1_000);
+        assert!(
+            (share - 100.0 / 205.0).abs() < 0.005,
+            "start {start}: girl share {share:.4}, want 0.4878"
+        );
+    }
+}
+
+#[test]
+fn a_band_of_30_lives_through_1000_years_at_full_land() {
+    let (_, died) = births_by_sex(30, 1_000);
+    assert!(!died, "a band of 30 at F = 1 must not die out");
+}
+
+#[test]
+fn the_girl_carry_follows_splits_and_merges_and_is_in_the_fingerprint() {
+    let c = Constants::main_world();
+    let mut p = People::stationary(0, 4_000, &c);
+    p.girl_carry = 150;
+    let (keep, new) = split(&p, 1);
+    assert_eq!(keep.girl_carry, 150, "the keeper keeps the carry");
+    assert_eq!(new.girl_carry, 0);
+    let mut other = People::stationary(1, 50, &c);
+    other.girl_carry = 120;
+    let m = merge(&keep, &other);
+    assert_eq!(m.girl_carry, 270, "carries add on a merge");
+
+    // A carry above one girl never makes more girls than births: a year with 1 birth gives at most 1.
+    let mut band = People::stationary(0, 30, &c);
+    band.girl_carry = 400;
+    for _ in 0..50 {
+        let before = band.headcount();
+        let out = band.step_year(ONE, &c);
+        assert!(band.females[0] <= out.births);
+        assert_eq!(band.females[0] + band.males[0], out.births);
+        assert_eq!(band.headcount(), before + out.births - out.deaths);
+    }
+
+    // The carry is part of the state: same world, different carry, different fingerprint; and it
+    // survives the snapshot bytes.
+    let a = World::new(vec![People::stationary(0, 300, &c)], c.clone());
+    let mut b = a.clone();
+    b.peoples[0].girl_carry = 7;
+    assert_ne!(a.state_hash(), b.state_hash());
+    assert_eq!(World::from_bytes(&b.to_bytes()).unwrap(), b);
+}
