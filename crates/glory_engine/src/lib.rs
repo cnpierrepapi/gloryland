@@ -14,6 +14,7 @@
 pub mod fork;
 pub mod log;
 pub mod map;
+pub mod orbit;
 pub mod people;
 pub mod siler;
 pub mod sites;
