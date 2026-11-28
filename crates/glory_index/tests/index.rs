@@ -399,3 +399,150 @@ fn index_stays_accurate_after_awkward_bases() {
     assert!(checked >= 300, "sweep too thin: {checked} cases");
     assert!(strict >= 200, "strict sweep too thin: {strict} cases");
 }
+
+// ---- Session 3: the ok range and the Overflow range, pinned ----
+// The compute sweep (reports/GLORYLAND compute sweep 2026-11-28.md) ran these same edges on Solana and
+// got the same results there. The feed program needs to know where `Ok` ends and `Overflow` begins.
+
+#[test]
+fn every_ratio_from_1e_minus_6_to_1e6_is_ok_and_accurate() {
+    let o = ONE as u128;
+    let m = 1_000_000u128;
+    // Bases chosen so whole-number parts can sit at 1e-6 of them.
+    let b = Bases {
+        headcount: m * o,
+        food: o,
+        skills: m * o,
+    };
+    // (part, ratio) for each of 1e-6, 1, 1e6.
+    let counts = [(1u64, 1e-6), (1_000_000, 1.0), (1_000_000_000_000, 1e6)];
+    let foods = [(m, 1e-6), (o, 1.0), (m * o, 1e6)];
+    let mut n = 0;
+    for &(h, rh) in &counts {
+        for &(f, rf) in &foods {
+            for &(s, rs) in &counts {
+                let p = Parts {
+                    headcount: h,
+                    food: f,
+                    skills: s,
+                };
+                let got = index(&p, &b).unwrap_or_else(|e| panic!("{p:?}: {e:?}"));
+                let want = float_index_b(&p, &b);
+                // Measured bands (session 2): 1e-9 when every part is >= 1e-4 of its base, 2e-8 below.
+                let tol = if [rh, rf, rs].iter().all(|&r| r >= 1e-4) {
+                    1e-9
+                } else {
+                    2e-8
+                };
+                assert!(
+                    (fl(got) - want).abs() <= want * tol,
+                    "{p:?}: got {} want {want}",
+                    fl(got)
+                );
+                n += 1;
+            }
+        }
+    }
+    assert_eq!(n, 27);
+}
+
+#[test]
+fn past_the_range_is_overflow_never_a_wrong_value() {
+    let o = ONE as u128;
+    let unit = Bases {
+        headcount: o,
+        food: o,
+        skills: o,
+    };
+    let raw_one = Bases {
+        headcount: 1,
+        food: 1,
+        skills: 1,
+    };
+    let t = 1_000_000_000_000u64;
+    let overflow = [
+        // Every part at 1e12 of a 1.0 base.
+        (
+            Parts {
+                headcount: t,
+                food: t as u128 * o,
+                skills: t,
+            },
+            unit,
+        ),
+        // Headcount at the u64 limit on a 1.0 base.
+        (
+            Parts {
+                headcount: u64::MAX,
+                food: o,
+                skills: 1,
+            },
+            unit,
+        ),
+        // Food at the u128 limit.
+        (
+            Parts {
+                headcount: 1,
+                food: u128::MAX,
+                skills: 1,
+            },
+            unit,
+        ),
+        // Food at the i128 limit on bases of one raw unit.
+        (
+            Parts {
+                headcount: 1,
+                food: i128::MAX as u128,
+                skills: 1,
+            },
+            raw_one,
+        ),
+    ];
+    for (p, b) in &overflow {
+        assert_eq!(index(p, b), Err(IndexError::Overflow), "{p:?} on {b:?}");
+    }
+
+    // Big but in range: parts exactly at bases at the u64 limit give exactly 100.
+    let big = u64::MAX as u128 * o;
+    let at_base = Parts {
+        headcount: u64::MAX,
+        food: big,
+        skills: u64::MAX,
+    };
+    let big_b = Bases {
+        headcount: big,
+        food: big,
+        skills: big,
+    };
+    assert_eq!(index(&at_base, &big_b), Ok(100 * o));
+
+    // Zero parts give 0; a zero base is its own error.
+    let zero = Parts {
+        headcount: 0,
+        food: 0,
+        skills: 0,
+    };
+    assert_eq!(index(&zero, &unit), Ok(0));
+    let one = Parts {
+        headcount: 1,
+        food: 1,
+        skills: 1,
+    };
+    assert_eq!(
+        index(&one, &Bases { food: 0, ..unit }),
+        Err(IndexError::ZeroBase)
+    );
+
+    // Rebase: growing bases already at the i128 limit is Overflow, not a wrapped or capped base.
+    let max_b = Bases {
+        headcount: i128::MAX as u128,
+        food: i128::MAX as u128,
+        skills: i128::MAX as u128,
+    };
+    let two = Parts {
+        headcount: 2,
+        food: 2,
+        skills: 2,
+    };
+    assert_eq!(rebase(&one, &max_b, &two), Err(IndexError::Overflow));
+}
