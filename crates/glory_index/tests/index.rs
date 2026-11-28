@@ -193,3 +193,209 @@ fn record_rejects_bad_bytes() {
     s[159] = 9;
     assert_eq!(FeedRecord::from_bytes(&s), Err(FeedError::Status));
 }
+
+// ---- Session 2, task 2: merge rebase with zero parts; accuracy after awkward bases ----
+
+fn float_index_b(p: &Parts, b: &Bases) -> f64 {
+    let pr = p.headcount as f64 / fl(b.headcount);
+    let fr = fl(p.food) / fl(b.food);
+    let sr = p.skills as f64 / fl(b.skills);
+    100.0 * pr.sqrt() * (fr * sr).sqrt().sqrt()
+}
+
+/// Each base moved by exactly its own part's change (after / before).
+fn scaled_by_own_change(old: u128, new: u128, before: f64, after: f64) -> bool {
+    let want = fl(old) * after / before;
+    (fl(new) - want).abs() <= want * 1e-12 + 1e-12
+}
+
+#[test]
+fn merge_rebase_is_flat_and_zero_parts_keep_their_base() {
+    // A keeper that has drifted from its base absorbs a bigger people: headcount 1000 -> 3413,
+    // food security falls, skills are pooled.
+    let old = Bases::from_parts(&parts(800, 1.2, 8));
+    let before = parts(1000, 1.1, 11);
+    let after = parts(3413, 0.93, 26);
+    let new = rebase(&before, &old, &after).unwrap();
+    let (i0, i1) = (index(&before, &old).unwrap(), index(&after, &new).unwrap());
+    assert_ne!(i0, 100 * ONE as u128, "test must start away from 100");
+    assert!(
+        close(i1, fl(i0)),
+        "merge: before {} after {}",
+        fl(i0),
+        fl(i1)
+    );
+    assert!(scaled_by_own_change(
+        old.headcount,
+        new.headcount,
+        1000.0,
+        3413.0
+    ));
+    assert!(scaled_by_own_change(old.food, new.food, 1.1, 0.93));
+    assert!(scaled_by_own_change(old.skills, new.skills, 11.0, 26.0));
+
+    // A part that is zero BEFORE the merge: the index before is 0, that base is kept, the other
+    // two are rescaled, and the index after is the honest value on those bases (not an error).
+    let before = parts(1000, 1.1, 0);
+    let new = rebase(&before, &old, &after).unwrap();
+    assert_eq!(index(&before, &old), Ok(0));
+    assert_eq!(new.skills, old.skills, "zero before keeps the skills base");
+    assert!(scaled_by_own_change(
+        old.headcount,
+        new.headcount,
+        1000.0,
+        3413.0
+    ));
+    assert!(scaled_by_own_change(old.food, new.food, 1.1, 0.93));
+    let got = index(&after, &new).unwrap();
+    assert!(got > 0);
+    assert!(close(got, float_index_b(&after, &new)), "got {}", fl(got));
+
+    // A part that is zero AFTER the merge: that base is kept, the index after is 0, no error.
+    let before = parts(1000, 1.1, 11);
+    let after_zero = parts(3413, 0.0, 26);
+    let new = rebase(&before, &old, &after_zero).unwrap();
+    assert_eq!(new.food, old.food, "zero after keeps the food base");
+    assert!(scaled_by_own_change(old.skills, new.skills, 11.0, 26.0));
+    assert_eq!(index(&after_zero, &new), Ok(0));
+
+    // Zero on both sides: kept, and still no error.
+    let new = rebase(&parts(1000, 0.0, 11), &old, &after_zero).unwrap();
+    assert_eq!(new.food, old.food);
+
+    // A zero old base is refused, as in `index`.
+    let bad = Bases { food: 0, ..old };
+    assert_eq!(rebase(&before, &bad, &after), Err(IndexError::ZeroBase));
+}
+
+#[test]
+fn index_stays_accurate_after_awkward_bases() {
+    // 1. Bases left odd by a chain of splits and merges. States alternate: an event (rebase)
+    //    from state 2k to 2k+1, then ordinary drift (no rebase) from 2k+1 to 2k+2.
+    let states = [
+        parts(1500, 1.0, 12),
+        parts(1500, 1.0, 12),
+        parts(1733, 1.07, 13),
+        parts(743, 1.13, 13),
+        parts(811, 1.01, 14),
+        parts(2911, 0.97, 29),
+        parts(2999, 0.989, 29),
+        parts(1249, 1.003, 29),
+        parts(1301, 0.95, 30),
+        parts(7, 0.61, 2),
+        parts(9, 0.77, 2),
+        parts(5003, 1.29, 31),
+        parts(5101, 1.31, 33),
+        parts(2, 0.5, 1),
+        parts(3, 0.55, 1),
+        parts(99_991, 2.71, 487),
+        parts(104_729, 2.6, 491),
+        parts(31, 0.333, 3),
+    ];
+    let mut bases = Bases::from_parts(&states[0]);
+    let mut k = 0;
+    while k + 1 < states.len() {
+        let (before, after) = (&states[k], &states[k + 1]);
+        let i0 = index(before, &bases).unwrap();
+        bases = rebase(before, &bases, after).unwrap();
+        let i1 = index(after, &bases).unwrap();
+        assert!(
+            close(i1, fl(i0)),
+            "event {k}: before {} after {}",
+            fl(i0),
+            fl(i1)
+        );
+        assert!(
+            close(i1, float_index_b(after, &bases)),
+            "event {k}: got {} reference {}",
+            fl(i1),
+            float_index_b(after, &bases)
+        );
+        k += 2;
+    }
+    let chained = bases;
+
+    // 2. Hand-set awkward bases: primes, fractions of a person, the smallest food unit, and
+    //    Earth-sized bases.
+    let o = ONE as u128;
+    let awkward = [
+        chained,
+        Bases {
+            headcount: 7_919 * o + 13,
+            food: 1_000_000_007,
+            skills: 104_729 * o + 1,
+        },
+        Bases {
+            headcount: 370_000_000_001,
+            food: 1,
+            skills: 3 * o / 7,
+        },
+        Bases {
+            headcount: 8_000_000_000 * o,
+            food: 1_000_000 * o,
+            skills: 1_000_000_000 * o,
+        },
+    ];
+
+    // 3. Sweep parts across them, keeping every ratio within 1e-6 .. 1e6 of its base.
+    //    Precision (measured 28 Nov, worst cases in PLAN):
+    //    - every part at least 1e-4 of its base: within 1e-9 of the value (measured worst 2.2e-10);
+    //    - smallest part 1e-6 .. 1e-4 of its base: within 2e-8 of the value (measured worst 1.1e-8).
+    //    The error follows the smallest part, not the size of the index, so there is no absolute
+    //    escape.
+    let heads = [1u64, 3, 17, 1000, 999_983, 50_000_000, 8_000_000_000];
+    let foods = [
+        1u128,
+        7,
+        1_000,
+        1_000_000,
+        o * 3 / 10,
+        o,
+        o * 29 / 10,
+        1_000 * o,
+        1_000_000 * o,
+    ];
+    let skills = [1u64, 7, 500, 100_000, 1_000_000_000];
+    let in_range = |r: f64| (1e-6..=1e6).contains(&r);
+    let (mut checked, mut strict) = (0, 0);
+    for b in &awkward {
+        for &h in &heads {
+            for &f in &foods {
+                for &s in &skills {
+                    let p = Parts {
+                        headcount: h,
+                        food: f,
+                        skills: s,
+                    };
+                    let ratios = [
+                        h as f64 / fl(b.headcount),
+                        fl(f) / fl(b.food),
+                        s as f64 / fl(b.skills),
+                    ];
+                    if !ratios.iter().all(|&r| in_range(r)) {
+                        continue;
+                    }
+                    let got = index(&p, b).unwrap();
+                    let want = float_index_b(&p, b);
+                    let err = (fl(got) - want).abs();
+                    assert!(
+                        err <= want * 2e-8,
+                        "{p:?} on {b:?}: got {} want {want}",
+                        fl(got)
+                    );
+                    checked += 1;
+                    if ratios.iter().all(|&r| r >= 1e-4) {
+                        assert!(
+                            err <= want * 1e-9,
+                            "strict: {p:?} on {b:?}: got {} want {want}",
+                            fl(got)
+                        );
+                        strict += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked >= 300, "sweep too thin: {checked} cases");
+    assert!(strict >= 200, "strict sweep too thin: {strict} cases");
+}

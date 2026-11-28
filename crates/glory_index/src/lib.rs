@@ -6,7 +6,11 @@
 //! nothing about what plugs into the feed.
 //!
 //! Whole numbers only: each root is the floor square root of a ratio held at 10^24, so the index is
-//! exactly 100 at the base and good to about 1e-11 elsewhere.
+//! exactly 100 at the base. Elsewhere (measured, see the tests): with every part at least 1e-4 of
+//! its base it is within 1e-9 of the exact value (worst seen 2.2e-10); with the smallest part down
+//! to 1e-6 of its base it is within 2e-8 of the value (worst seen 1.1e-8). The weak spot is the
+//! floor root of food x skills when both are tiny; a 256-bit root would fix it (after the hackathon,
+//! once its cost in `glory_feed` can be measured).
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -116,9 +120,11 @@ pub fn index(parts: &Parts, bases: &Bases) -> Result<u128, IndexError> {
     .map_err(|_| IndexError::Overflow)?;
     let fs_root = isqrt(unsigned(fs)?);
     let fs_fourth = isqrt(fs_root.checked_mul(one).ok_or(IndexError::Overflow)?);
+    // x100 before the last multiply, so the index keeps every unit of 10^-12 (not steps of 10^-10).
+    let people_100 = people.checked_mul(100).ok_or(IndexError::Overflow)?;
     let both =
-        mul_div(signed(people)?, signed(fs_fourth)?, ONE).map_err(|_| IndexError::Overflow)?;
-    unsigned(both)?.checked_mul(100).ok_or(IndexError::Overflow)
+        mul_div(signed(people_100)?, signed(fs_fourth)?, ONE).map_err(|_| IndexError::Overflow)?;
+    unsigned(both)
 }
 
 /// New bases for a split or merge, chosen so the event itself leaves the index flat:
