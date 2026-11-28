@@ -1,9 +1,21 @@
 //! PLAN test 5 (people part): the people law against its sources and its calibration targets.
 
+use glory_engine::map::{START_SEA_LEVEL, cell, cell_at, row_col};
 use glory_engine::people::{Constants, MAX_AGE, People, merge, split};
 use glory_engine::siler::{AVERAGE, KUNG};
 use glory_engine::world::{Event, FlatFood, World};
 use glory_math::ONE;
+
+/// Inland Kenya, around Olorgesailie (land at any sea level); `dc` cells east.
+fn kenya(dc: u32) -> u32 {
+    let (r, c) = row_col(cell_at(-1_577_878, 36_446_228));
+    cell(r, c + dc)
+}
+
+/// A one-people world at a fixed inland cell.
+fn alone(p: People, c: Constants) -> World {
+    World::new(vec![p], &[kenya(0)], c, START_SEA_LEVEL).unwrap()
+}
 
 fn share(x: i128) -> f64 {
     x as f64 / ONE as f64
@@ -51,15 +63,15 @@ fn growth(food: f64) -> f64 {
 }
 
 fn growth_with(c: Constants, food: f64) -> f64 {
-    let mut w = World::new(
-        vec![People::stationary(
+    let mut w = alone(
+        People::stationary(
             0,
             2000,
             &Constants {
                 split_at: u64::MAX,
                 ..c.clone()
             },
-        )],
+        ),
         Constants {
             split_at: u64::MAX,
             ..c
@@ -102,7 +114,7 @@ fn famine_falls_fast() {
 #[test]
 fn a_starving_band_dies_out_cleanly() {
     let c = Constants::main_world();
-    let mut w = World::new(vec![People::stationary(0, 30, &c)], c);
+    let mut w = alone(People::stationary(0, 30, &c), c);
     let events = w.advance_years(300, &FlatFood(3 * ONE / 10));
     let extinct: Vec<_> = events
         .iter()
@@ -111,11 +123,11 @@ fn a_starving_band_dies_out_cleanly() {
     assert_eq!(extinct.len(), 1, "extinction is reported exactly once");
     assert_eq!(w.headcount(), 0);
     assert!(w.peoples[0].extinct);
+    let births = w.peoples[0].births_total;
     let after = w.advance_years(10, &FlatFood(2 * ONE));
-    assert!(
-        after
-            .iter()
-            .all(|e| !matches!(e, Event::Year { births, .. } if *births > 0)),
+    assert!(after.is_empty(), "nothing happens to the dead: {after:?}");
+    assert_eq!(
+        w.peoples[0].births_total, births,
         "no births after extinction"
     );
 }
@@ -147,7 +159,7 @@ fn a_people_over_the_threshold_splits_and_nobody_appears_or_vanishes() {
         split_at: 2_500,
         ..Constants::main_world()
     };
-    let mut w = World::new(vec![People::stationary(0, 2_400, &c)], c);
+    let mut w = alone(People::stationary(0, 2_400, &c), c);
     let before = w.headcount() as i64;
     let events = w.advance_years(120, &FlatFood(3 * ONE / 2));
     assert!(
@@ -157,13 +169,8 @@ fn a_people_over_the_threshold_splits_and_nobody_appears_or_vanishes() {
         "it should split"
     );
     assert!(w.peoples.len() >= 2);
-    let (mut born, mut died) = (0i64, 0i64);
-    for e in &events {
-        if let Event::Year { births, deaths, .. } = e {
-            born += *births as i64;
-            died += *deaths as i64;
-        }
-    }
+    let born: i64 = w.peoples.iter().map(|p| p.births_total as i64).sum();
+    let died: i64 = w.peoples.iter().map(|p| p.deaths_total as i64).sum();
     assert_eq!(w.headcount() as i64, before + born - died);
 }
 
@@ -267,7 +274,7 @@ fn the_girl_carry_follows_splits_and_merges_and_is_in_the_fingerprint() {
 
     // The carry is part of the state: same world, different carry, different fingerprint; and it
     // survives the snapshot bytes.
-    let a = World::new(vec![People::stationary(0, 300, &c)], c.clone());
+    let a = alone(People::stationary(0, 300, &c), c.clone());
     let mut b = a.clone();
     b.peoples[0].girl_carry = 7;
     assert_ne!(a.state_hash(), b.state_hash());

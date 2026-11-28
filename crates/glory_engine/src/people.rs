@@ -92,7 +92,16 @@ pub struct People {
     pub death_carry: i128,
     /// Girls owed but not yet born, in 205ths of a girl (each birth owes 100/205 of a girl).
     pub girl_carry: u64,
+    /// Died out: nobody left. Never set by a merge.
     pub extinct: bool,
+    /// Joined another people (its id). Separate from `extinct` (step 5, 28 Nov).
+    pub merged_into: Option<u32>,
+    /// Every birth and death since the start. These replace the per-year event (step 5): per-year
+    /// numbers come from replaying the log.
+    pub births_total: u64,
+    pub deaths_total: u64,
+    /// Over the split size with no free land next to it. Logged once when it starts.
+    pub split_blocked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,7 +155,16 @@ impl People {
             death_carry: 0,
             girl_carry: 0,
             extinct: false,
+            merged_into: None,
+            births_total: 0,
+            deaths_total: 0,
+            split_blocked: false,
         }
+    }
+
+    /// Neither died out nor merged away.
+    pub fn is_alive(&self) -> bool {
+        !self.extinct && self.merged_into.is_none()
     }
 
     pub fn headcount(&self) -> u64 {
@@ -159,7 +177,7 @@ impl People {
     /// the Siler hazard over that year of age gives; then everyone ages one year and the newborns
     /// join at age 0. Fractions of a person carry over to the next year in a fixed cell order.
     pub fn step_year(&mut self, food: i128, c: &Constants) -> YearOutcome {
-        if self.extinct {
+        if !self.is_alive() {
             return YearOutcome {
                 births: 0,
                 deaths: 0,
@@ -215,6 +233,8 @@ impl People {
         self.females[0] = girls;
         self.males[0] = births - girls;
 
+        self.births_total += births;
+        self.deaths_total += deaths;
         let went_extinct = self.headcount() == 0;
         self.extinct = went_extinct;
         YearOutcome {

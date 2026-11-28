@@ -34,7 +34,7 @@ pub fn validate(change: &Change, world: &World) -> Result<(), ForkError> {
             let alive = usize::try_from(people)
                 .ok()
                 .and_then(|i| world.peoples.get(i))
-                .is_some_and(|p| !p.extinct);
+                .is_some_and(|p| p.is_alive());
             if alive {
                 Ok(())
             } else {

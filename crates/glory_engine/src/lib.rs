@@ -13,8 +13,10 @@
 
 pub mod fork;
 pub mod log;
+pub mod map;
 pub mod people;
 pub mod siler;
+pub mod sites;
 pub mod world;
 
 /// World year of the start: exactly 300,000 years before present (PLAN section 4).

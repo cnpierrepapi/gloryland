@@ -5,9 +5,16 @@
 
 use glory_engine::fork::{Change, ForkFood};
 use glory_engine::log::{Input, replay};
+use glory_engine::map::{START_SEA_LEVEL, cell, cell_at, row_col};
 use glory_engine::people::{Constants, People};
 use glory_engine::world::{FlatFood, World};
 use glory_math::ONE;
+
+/// Inland Kenya, around Olorgesailie (land at any sea level); `dc` cells east.
+fn kenya(dc: u32) -> u32 {
+    let (r, c) = row_col(cell_at(-1_577_878, 36_446_228));
+    cell(r, c + dc)
+}
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -21,8 +28,11 @@ fn reference_world() -> World {
             People::stationary(1, 800, &c),
             People::stationary(2, 300, &c),
         ],
+        &[kenya(0), kenya(1), kenya(2)],
         c,
+        START_SEA_LEVEL,
     )
+    .unwrap()
 }
 
 fn reference_log() -> Vec<Input> {
@@ -37,9 +47,13 @@ fn reference_log() -> Vec<Input> {
 /// Pinned 27 Nov 2026 (task 4: people law calibrated to replacement); re-pinned 28 Nov 2026: girls
 /// now carry their fraction year to year instead of rounding each year (error log #8), and the
 /// snapshot is v2 with the girl carry in it. Was 990e2291...df3c2 (main) and 9ad29149...91baf (fork).
-const MAIN: &str = "d19b88da8dbfc8db21be8b3e478487c05a5ff07730f932e025171f9dfe54ed2f";
+/// Re-pinned 28 Nov 2026 (session 3, step 5): peoples live on the map (homes in inland Kenya, splits take
+/// the nearest free land), and the snapshot is v3 (map fingerprint, sea level, territories, merged flag,
+/// birth and death totals, split-blocked flag). The people law is unchanged. Same in debug and release.
+/// Was d19b88da...54ed2f (main) and d48233e5...d6b1cb (fork).
+const MAIN: &str = "1e30425d8d8a8a1183b338a09c98aba346092f58e8eb547a5860a6185daa6025";
 /// Same world, forked after the first two inputs with people 0's food at 0.8.
-const FORK: &str = "d48233e58d23ee2cc09f3bf2b78caa62770e9f81362aeac039abbae9f8d6b1cb";
+const FORK: &str = "cf92d244bd2f693d29e4316bee9c3c87b5054cd48bc50a11dcaf33c9c703f81f";
 
 #[test]
 fn the_reference_world_hashes_to_the_pinned_value() {

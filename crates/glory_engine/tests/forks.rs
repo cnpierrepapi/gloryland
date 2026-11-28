@@ -3,9 +3,16 @@
 
 use glory_engine::fork::{Change, ForkError, ForkFood, check_present, validate};
 use glory_engine::log::{Input, replay};
+use glory_engine::map::{START_SEA_LEVEL, cell, cell_at, row_col};
 use glory_engine::people::{Constants, People};
 use glory_engine::world::{FlatFood, World};
 use glory_math::ONE;
+
+/// Inland Kenya, around Olorgesailie (land at any sea level); `dc` cells east.
+fn kenya(dc: u32) -> u32 {
+    let (r, c) = row_col(cell_at(-1_577_878, 36_446_228));
+    cell(r, c + dc)
+}
 
 fn start() -> World {
     let c = Constants::main_world();
@@ -14,8 +21,11 @@ fn start() -> World {
             People::stationary(0, 1200, &c),
             People::stationary(1, 900, &c),
         ],
+        &[kenya(0), kenya(1)],
         c,
+        START_SEA_LEVEL,
     )
+    .unwrap()
 }
 
 fn log() -> Vec<Input> {
