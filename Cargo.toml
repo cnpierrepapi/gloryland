@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/glory_math", "crates/glory_index", "crates/glory_engine", "crates/glory_run"]
+members = ["crates/glory_math", "crates/glory_index", "crates/glory_engine", "crates/glory_run", "programs/glory_feed"]
 
 [workspace.package]
 edition = "2024"
