@@ -15,8 +15,8 @@ import {
   SYSVAR_CLOCK_PUBKEY,
   Transaction,
   TransactionInstruction,
-  sendAndConfirmTransaction,
 } from "@solana/web3.js";
+import { rpc, sendTx } from "./sendtx.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256hex } from "./canon.ts";
@@ -127,7 +127,7 @@ export class SolanaChain implements Chain {
     for (let tries = 0; ; tries++) {
       const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...ixs);
       try {
-        const sig = await sendAndConfirmTransaction(this.conn, tx, [this.supplier], { commitment: "confirmed" });
+        const sig = await sendTx(this.conn, tx, [this.supplier]);
         this.log(`${label}: ${sig}`);
         return sig;
       } catch (e) {
@@ -143,7 +143,7 @@ export class SolanaChain implements Chain {
   }
 
   private async createIx(seed: string, space: number): Promise<TransactionInstruction> {
-    const rent = await this.conn.getMinimumBalanceForRentExemption(space);
+    const rent = await rpc(() => this.conn.getMinimumBalanceForRentExemption(space));
     return SystemProgram.createAccountWithSeed({
       fromPubkey: this.supplier.publicKey,
       newAccountPubkey: await this.address(seed),
@@ -169,11 +169,24 @@ export class SolanaChain implements Chain {
 
   /** The feed's last posted update and whether it has ended (extinct), or null if it does not exist yet. */
   async feedInfo(people: number): Promise<{ latest: bigint; ended: boolean } | null> {
-    const a = await this.conn.getAccountInfo(await this.address(feedSeed(this.world(), people)));
-    if (!a) return null;
-    const head = a.data[FEED_RING_HEAD];
-    const last = FEED_RING + ((head + 15) % 16) * RECORD_LEN;
-    return { latest: a.data.readBigUInt64LE(FEED_LATEST), ended: a.data[last + RECORD_STATUS] === STATUS_EXTINCT };
+    return (await this.feedInfos([people])).get(people) ?? null;
+  }
+
+  /** Every listed feed in one or a few calls (100 accounts per call), instead of one call per people. */
+  async feedInfos(ids: number[]): Promise<Map<number, { latest: bigint; ended: boolean } | null>> {
+    const w = this.world();
+    const keys = await Promise.all(ids.map((id) => this.address(feedSeed(w, id))));
+    const out = new Map<number, { latest: bigint; ended: boolean } | null>();
+    for (let i = 0; i < keys.length; i += 100) {
+      const infos = await rpc(() => this.conn.getMultipleAccountsInfo(keys.slice(i, i + 100)));
+      infos.forEach((a, k) => {
+        if (!a) return out.set(ids[i + k], null);
+        const head = a.data[FEED_RING_HEAD];
+        const last = FEED_RING + ((head + 15) % 16) * RECORD_LEN;
+        out.set(ids[i + k], { latest: a.data.readBigUInt64LE(FEED_LATEST), ended: a.data[last + RECORD_STATUS] === STATUS_EXTINCT });
+      });
+    }
+    return out;
   }
 
   async feedLatest(people: number): Promise<bigint | null> {
@@ -191,7 +204,7 @@ export class SolanaChain implements Chain {
   }
 
   async configUpdate(): Promise<bigint | null> {
-    const a = await this.conn.getAccountInfo(await this.address(configSeed(this.world())));
+    const a = await rpc(async () => this.conn.getAccountInfo(await this.address(configSeed(this.world()))));
     return a ? a.data.readBigUInt64LE(CONFIG_UPDATE) : null;
   }
 
@@ -216,7 +229,7 @@ export class SolanaChain implements Chain {
     writeFileSync(join(this.dir, "world_id.txt"), s.world_id);
     const w = s.world_id;
     const cfg = await this.address(configSeed(w));
-    if (!(await this.conn.getAccountInfo(cfg))) {
+    if (!(await rpc(() => this.conn.getAccountInfo(cfg)))) {
       const init = new TransactionInstruction({
         programId: this.program,
         keys: [
@@ -228,7 +241,8 @@ export class SolanaChain implements Chain {
       await this.send("init_config", [await this.createIx(configSeed(w), CONFIG_LEN), init]);
     }
     if (s.update === 0) {
-      for (const p of s.peoples) if ((await this.feedLatest(p.id)) === null) await this.createFeed(p.id, partsOf(p), s.year);
+      const have = await this.feedInfos(s.peoples.map((p) => p.id));
+      for (const p of s.peoples) if (have.get(p.id) == null) await this.createFeed(p.id, partsOf(p), s.year);
     }
     // A crash after the engine stepped but before every feed was posted: finish that update first.
     const f = join(this.dir, "last_step.json");
@@ -275,10 +289,12 @@ export class SolanaChain implements Chain {
     const w = this.world();
     const cfg = await this.address(configSeed(w));
     const splits = s.splits ?? [];
-    for (const sp of splits) if ((await this.feedLatest(sp.new_people)) === null) await this.createFeed(sp.new_people, sp.new, s.year - this.years);
+    const born = await this.feedInfos(splits.map((sp) => sp.new_people));
+    for (const sp of splits) if (born.get(sp.new_people) == null) await this.createFeed(sp.new_people, sp.new, s.year - this.years);
+    const infos = await this.feedInfos(s.peoples.map((p) => p.id));
     const entries: Entry[] = [];
     for (const p of s.peoples) {
-      const info = await this.feedInfo(p.id);
+      const info = infos.get(p.id) ?? null;
       // No feed (gone before it had one), already posted (a rerun), or ended (extinct earlier).
       if (info === null || info.latest >= BigInt(update) || info.ended) continue;
       if (p.status === "merged") continue;

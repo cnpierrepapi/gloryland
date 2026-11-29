@@ -4,7 +4,8 @@
 //
 // Routes: POST /api/market/signin {email}; GET /api/market/me; POST /api/market/bet {market, side, sol};
 //         GET /api/market/list (open and recent markets with their pots, read from chain).
-import { Connection, Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, Transaction, TransactionInstruction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { rpc, sendTx } from "./sendtx.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -105,17 +106,16 @@ export class Wallets {
 
   /** Claim every winning or refunded stake of every demo wallet in these resolved markets (the supplier pays the fees). */
   async claimAll(resolved: Market[]) {
+    const pairs: [PublicKey, PublicKey][] = [];
+    for (const id of this.ids()) for (const m of resolved) pairs.push([new PublicKey(m.address), this.keyOf(id).publicKey]);
     const ixs: TransactionInstruction[] = [];
-    for (const id of this.ids()) {
-      const who = this.keyOf(id).publicKey;
-      for (const m of resolved) {
-        const market = new PublicKey(m.address);
-        const st = await this.conn.getAccountInfo(stakeAddress(this.program, market, who));
-        if (st && st.data[85] === 0) ixs.push(claimIx(this.program, market, who));
-      }
+    for (let i = 0; i < pairs.length; i += 100) {
+      const chunk = pairs.slice(i, i + 100);
+      const infos = await rpc(() => this.conn.getMultipleAccountsInfo(chunk.map(([m, w]) => stakeAddress(this.program, m, w))));
+      infos.forEach((st, k) => { if (st && st.data[85] === 0) ixs.push(claimIx(this.program, chunk[k][0], chunk[k][1])); });
     }
     for (let i = 0; i < ixs.length; i += 6) {
-      const sig = await sendAndConfirmTransaction(this.conn, new Transaction().add(...ixs.slice(i, i + 6)), [this.supplier], { commitment: "confirmed" });
+      const sig = await sendTx(this.conn, new Transaction().add(...ixs.slice(i, i + 6)), [this.supplier]);
       console.log(`claims ${i}..${Math.min(ixs.length, i + 6) - 1}: ${sig}`);
     }
   }
@@ -133,7 +133,7 @@ export class Wallets {
         const k = Keypair.generate();
         writeFileSync(file, JSON.stringify([...k.secretKey]));
         const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: this.supplier.publicKey, toPubkey: k.publicKey, lamports: this.fund }));
-        await sendAndConfirmTransaction(this.conn, tx, [this.supplier], { commitment: "confirmed" });
+        await sendTx(this.conn, tx, [this.supplier]);
       }
       const token = randomBytes(24).toString("hex");
       const s = this.sessions();
@@ -147,7 +147,7 @@ export class Wallets {
       const all = this.markets(stateDir);
       const top = Math.max(0, ...all.map((m) => m.update));
       const recent = all.filter((m) => m.update >= top - 1);
-      const infos = await this.conn.getMultipleAccountsInfo(recent.map((m) => new PublicKey(m.address)));
+      const infos = await rpc(() => this.conn.getMultipleAccountsInfo(recent.map((m) => new PublicKey(m.address))));
       const out = recent.map((m, i) => {
         const d = infos[i]?.data;
         return { ...m, yes: d ? Number(d.readBigUInt64LE(105)) / 1e9 : 0, no: d ? Number(d.readBigUInt64LE(113)) / 1e9 : 0, outcome: d ? OUTCOMES[d[121]] : "open" };
@@ -160,7 +160,7 @@ export class Wallets {
     const me = this.keyOf(id);
     if (route === "GET /api/market/me") {
       const recent = this.markets(stateDir).slice(-64);
-      const infos = await this.conn.getMultipleAccountsInfo(recent.map((m) => stakeAddress(this.program, new PublicKey(m.address), me.publicKey)));
+      const infos = await rpc(() => this.conn.getMultipleAccountsInfo(recent.map((m) => stakeAddress(this.program, new PublicKey(m.address), me.publicKey))));
       const stakes = recent.flatMap((m, i) => {
         const d = infos[i]?.data;
         return d ? [{ market: m.address, people: m.people, update: m.update, yes: Number(d.readBigUInt64LE(69)) / 1e9, no: Number(d.readBigUInt64LE(77)) / 1e9, claimed: d[85] === 1 }] : [];
@@ -176,7 +176,7 @@ export class Wallets {
       if (!(sol >= 0.001 && sol <= 0.02)) return json(res, 400, { error: "bet between 0.001 and 0.02 SOL" }), true;
       const rent = await this.conn.getMinimumBalanceForRentExemption(STAKE_LEN);
       const ix = betIx(this.program, new PublicKey(m.address), me.publicKey, b.side === "YES", BigInt(Math.round(sol * 1e9)), rent);
-      const sig = await sendAndConfirmTransaction(this.conn, new Transaction().add(ix), [me], { commitment: "confirmed" });
+      const sig = await sendTx(this.conn, new Transaction().add(ix), [me]);
       this.listCache = null;
       return json(res, 200, { signature: sig }), true;
     }

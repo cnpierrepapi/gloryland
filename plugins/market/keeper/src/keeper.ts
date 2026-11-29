@@ -6,7 +6,8 @@
 // LINE = the index now + 1%, rounded to 0.01; bets close 60 seconds before update N; settled only from the
 // glory_feed account (plugins/market/program). The supplier key creates the market accounts and pays their
 // rent; bettors pay for their own stake records.
-import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { rpc, sendTx } from "./sendtx.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -107,7 +108,7 @@ export class Keeper {
         n--;
       }
       const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...groups.slice(i, i + n).flat());
-      const sig = await sendAndConfirmTransaction(this.conn, tx, [this.supplier], { commitment: "confirmed" });
+      const sig = await sendTx(this.conn, tx, [this.supplier]);
       console.log(`${label} ${i}..${i + n - 1}: ${sig}`);
       i += n;
       await new Promise((r) => setTimeout(r, 300));
@@ -143,7 +144,7 @@ export class Keeper {
     // 2. Open the next update's markets, one per living people.
     const next = x.update + 1;
     const closeUnix = Math.floor(x.nextTickMs / 1000) - 60;
-    const rent = await this.conn.getMinimumBalanceForRentExemption(MARKET_LEN);
+    const rent = await rpc(() => this.conn.getMinimumBalanceForRentExemption(MARKET_LEN));
     const opens: TransactionInstruction[][] = [];
     const fresh: Market[] = [];
     for (const p of x.state.peoples.filter((q) => q.status === "alive")) {
