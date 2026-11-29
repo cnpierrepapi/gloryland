@@ -23,7 +23,7 @@ const OUTCOMES = ["open", "yes", "no", "refund"];
 function json(res: ServerResponse, status: number, body: unknown) {
   // Gzip anything over 1 KB for browsers that take it (the market list is ~35 KB raw, ~5 KB gzipped).
   const raw = Buffer.from(JSON.stringify(body));
-  const gz = raw.length > 1024 && /gzip/.test(String(res.req?.headers["accept-encoding"] ?? ""));
+  const gz = raw.length > 1024 && /\bgzip\b/.test(String(res.req?.headers["accept-encoding"] ?? ""));
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...(gz ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}) });
   res.end(gz ? gzipSync(raw) : raw);
 }
