@@ -11,6 +11,7 @@
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { rpc, sendTx } from "./sendtx.ts";
 import { createHash, randomBytes } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -20,8 +21,11 @@ export const STAKE_LEN = 86;
 const OUTCOMES = ["open", "yes", "no", "refund"];
 
 function json(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-  res.end(JSON.stringify(body));
+  // Gzip anything over 1 KB for browsers that take it (the market list is ~35 KB raw, ~5 KB gzipped).
+  const raw = Buffer.from(JSON.stringify(body));
+  const gz = raw.length > 1024 && /gzip/.test(String(res.req?.headers["accept-encoding"] ?? ""));
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...(gz ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}) });
+  res.end(gz ? gzipSync(raw) : raw);
 }
 
 async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -75,6 +79,8 @@ export class Wallets {
   fund: number;
   cap: number;
   private listCache: { at: number; body: unknown } | null = null;
+  /** Each wallet's bets, read from chain at most every 20 s (every signed-in tab polls; each read is ~10 RPC calls). */
+  private stakeCache = new Map<string, { at: number; body: unknown }>();
   constructor(o: { dir: string; conn: Connection; supplier: Keypair; program: PublicKey; fundLamports: number; cap: number }) {
     this.dir = join(o.dir, "wallets");
     this.conn = o.conn;
@@ -96,6 +102,7 @@ export class Wallets {
 
   /** Drop the cached market list (the keeper calls this whenever markets.json changes). */
   invalidate() {
+    this.stakeCache.clear();
     // Rebuild on the next request, but no sooner than 4 s after the last read: every open page polls during an
     // update, and each rebuild is a chain read on a rate-limited RPC.
     if (this.listCache) this.listCache.at = Math.min(this.listCache.at, Date.now() - 4000);
@@ -119,11 +126,21 @@ export class Wallets {
     if (!all.includes(address)) writeFileSync(join(this.dir, "external.json"), JSON.stringify([...all, address].slice(-500)));
   }
 
-  /** Every bet of `owner` in the last ten updates' markets, each with its market's pots, outcome and payout. */
+  /** A wallet's bets with their markets' pots, outcomes and payouts (cached 20 s; see readStakes).  */
   private async stakesOf(owner: PublicKey, stateDir: string) {
+    const hit = this.stakeCache.get(owner.toBase58());
+    if (hit && Date.now() - hit.at < 20_000) return hit.body;
+    const body = await this.readStakes(owner, stateDir);
+    this.stakeCache.set(owner.toBase58(), { at: Date.now(), body });
+    if (this.stakeCache.size > 500) this.stakeCache.delete(this.stakeCache.keys().next().value!);
+    return body;
+  }
+
+  /** Every bet of `owner` in the last five updates' markets (live ones plus a recent history). */
+  private async readStakes(owner: PublicKey, stateDir: string) {
     const all = this.markets(stateDir);
     const top = Math.max(0, ...all.map((m) => m.update));
-    const recent = all.filter((m) => m.update > top - 10);
+    const recent = all.filter((m) => m.update > top - 5);
     const st = await this.many(recent.map((m) => stakeAddress(this.program, new PublicKey(m.address), owner)));
     const mine = recent.flatMap((m, i) => (st[i] ? [{ m, d: st[i]!.data }] : []));
     const mk = await this.many(mine.map(({ m }) => new PublicKey(m.address)));
@@ -235,6 +252,7 @@ export class Wallets {
         if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) {
           this.remember(bettor.toBase58());
           this.listCache = null;
+          this.stakeCache.delete(bettor.toBase58());
           return json(res, 200, { signature: sig }), true;
         }
       }
@@ -255,6 +273,7 @@ export class Wallets {
       const ix = betIx(this.program, new PublicKey(m.address), me.publicKey, b.side === "YES", BigInt(Math.round(sol * 1e9)), rent);
       const sig = await sendTx(this.conn, new Transaction().add(ix), [me]);
       this.listCache = null;
+      this.stakeCache.delete(me.publicKey.toBase58());
       return json(res, 200, { signature: sig }), true;
     }
     return json(res, 404, { error: "no such route" }), true;

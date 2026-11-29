@@ -36,6 +36,7 @@ export function createHud(root, { onSelect } = {}) {
   }
   setInterval(tick, 1000);
 
+  const fullSaid = new Map();
   function renderDossier() {
     if (selected == null || !data) return;
     const p = data.state.peoples.find((q) => q.id === selected);
@@ -43,7 +44,17 @@ export function createHud(root, { onSelect } = {}) {
     if (!p) return;
     const site = p.site && SITE_LABEL[p.site];
     const parent = l?.parent != null ? data.leaders[l.parent]?.name : null;
-    const said = [...(l?.said ?? [])].reverse();
+    // The world carries the last 10 lines; fetch the full history once per people per update when there is more.
+    const full = fullSaid.get(selected);
+    const short = l?.said ?? [];
+    if ((l?.saidTotal ?? short.length) > short.length && full?.total !== l.saidTotal) {
+      const id = selected, total = l.saidTotal;
+      fullSaid.set(id, { total, said: short });
+      fetch(`/api/leader?id=${id}`).then((r) => (r.ok ? r.json() : null)).then((x) => {
+        if (x?.said) { fullSaid.set(id, { total, said: x.said }); if (selected === id) renderDossier(); }
+      }).catch(() => {});
+    }
+    const said = [...(full?.total === l?.saidTotal ? full.said : short)].reverse();
     const feed = data.chain?.feeds?.[selected];
     dossier.hidden = false;
     dossier.style.setProperty("--people", `#${colourOf(selected).toString(16).padStart(6, "0")}`);

@@ -4,14 +4,15 @@
 //
 // Three places: a short "hot markets" card in the corner, the full Markets screen (search, sort, every open market,
 // my open bets, my history), and an UP/DOWN block inside each people's dossier.
-import { Buffer } from "buffer";
-import { PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, Transaction, TransactionInstruction } from "@solana/web3.js";
+// The Solana library (~800 KB) loads only when someone connects their own wallet, never for everyone.
+let sol3 = null;
+const solana = () => (sol3 ??= Promise.all([import("buffer"), import("@solana/web3.js")]).then(([b, w]) => ({ Buffer: b.Buffer, ...w })));
 
 // Your own wallet: Phantom signs each bet in its own window; the server only passes the signed bet on to devnet.
 const phantom = () => window.phantom?.solana ?? (window.solana?.isPhantom ? window.solana : null);
 
 /** The market program's bet instruction (same bytes as the keeper's betIx). */
-function betIx(program, market, bettor, yes, lamports, rent) {
+function betIx({ Buffer, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, TransactionInstruction }, program, market, bettor, yes, lamports, rent) {
   const d = Buffer.alloc(18);
   d[0] = 1;
   d[1] = yes ? 1 : 0;
@@ -165,7 +166,7 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
     try {
       btn.textContent = "opening Phantom…";
       const r = await phantom().connect();
-      own = new PublicKey(r.publicKey.toString());
+      own = r.publicKey.toString();
       localStorage.setItem("gl-phantom", "1");
       await refreshMe();
       renderCorner();
@@ -176,7 +177,7 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
 
   async function refreshMe() {
     if (own) {
-      try { me = await api(`/api/market/stakes?address=${own.toBase58()}`); } catch { /* keep the last read */ }
+      try { me = await api(`/api/market/stakes?address=${own}`); } catch { /* keep the last read */ }
       renderMe();
       if (!view.hidden) renderView();
       return;
@@ -294,12 +295,13 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
     try {
       if (own) {
         btn.textContent = "approve in Phantom…";
-        const c = await api("/api/market/chain");
-        const tx = new Transaction({ feePayer: own, recentBlockhash: c.blockhash })
-          .add(betIx(new PublicKey(c.program), new PublicKey(market), own, side === "YES", Math.round(stake * 1e9), c.stakeRent));
+        const [c, S] = await Promise.all([api("/api/market/chain"), solana()]);
+        const me58 = new S.PublicKey(own);
+        const tx = new S.Transaction({ feePayer: me58, recentBlockhash: c.blockhash })
+          .add(betIx(S, new S.PublicKey(c.program), new S.PublicKey(market), me58, side === "YES", Math.round(stake * 1e9), c.stakeRent));
         const signed = await phantom().signTransaction(tx);
         btn.textContent = "placing…";
-        await api("/api/market/relay", { method: "POST", body: JSON.stringify({ tx: Buffer.from(signed.serialize()).toString("base64") }) });
+        await api("/api/market/relay", { method: "POST", body: JSON.stringify({ tx: S.Buffer.from(signed.serialize()).toString("base64") }) });
       } else {
         await api("/api/market/bet", { method: "POST", body: JSON.stringify({ market, side, sol: stake }) });
       }
@@ -369,7 +371,7 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
     setTimeout(loop, running() || opening() ? 3000 : 15000);
   }
   if (localStorage.getItem("gl-phantom") && phantom()) {
-    phantom().connect({ onlyIfTrusted: true }).then((r) => { own = new PublicKey(r.publicKey.toString()); refreshMe(); renderCorner(); }).catch(() => localStorage.removeItem("gl-phantom"));
+    phantom().connect({ onlyIfTrusted: true }).then((r) => { own = r.publicKey.toString(); refreshMe(); renderCorner(); }).catch(() => localStorage.removeItem("gl-phantom"));
   }
   refreshMe();
   loop();
