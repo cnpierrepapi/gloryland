@@ -46,5 +46,9 @@ async function refresh() {
 }
 await refresh();
 markets.refresh();
-setInterval(refresh, 20000);
+// The world every 20 s, and every 3 s from the moment an update is due until the new one has landed.
+(function worldLoop() {
+  const due = data && Date.now() / 1000 >= data.nextUpdateUnix - 2;
+  setTimeout(() => refresh().finally(worldLoop), due ? 3000 : 20000);
+})();
 window.__world = { ...world, people, hud, markets };

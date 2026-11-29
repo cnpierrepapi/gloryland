@@ -95,10 +95,12 @@ export class Keeper {
     writeFileSync(join(dir, "markets.json"), JSON.stringify(m, null, 1));
   }
 
-  /** Send instruction groups in as few transactions as fit (1,232 bytes), a short pause between them. */
-  private async sendAll(label: string, groups: TransactionInstruction[][]) {
-    let i = 0;
-    while (i < groups.length) {
+  /** Send instruction groups in as few transactions as fit (1,232 bytes each), three transactions in flight at a
+   *  time (each one backs off on its own when the RPC says 429). `landed(first, count)` runs as each batch confirms,
+   *  so the page can show progress instead of waiting for the last one. */
+  private async sendAll(label: string, groups: TransactionInstruction[][], landed: (first: number, count: number) => void = () => {}) {
+    const batches: [number, number][] = [];
+    for (let i = 0; i < groups.length; ) {
       let n = groups.length - i;
       for (;;) {
         const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...groups.slice(i, i + n).flat());
@@ -107,41 +109,32 @@ export class Keeper {
         if (txSize(tx) <= 1232 || n === 1) break;
         n--;
       }
-      const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...groups.slice(i, i + n).flat());
-      const sig = await sendTx(this.conn, tx, [this.supplier]);
-      console.log(`${label} ${i}..${i + n - 1}: ${sig}`);
+      batches.push([i, n]);
       i += n;
-      await new Promise((r) => setTimeout(r, 300));
     }
+    let next = 0, failed: Error | null = null;
+    const worker = async (k: number) => {
+      await new Promise((r) => setTimeout(r, k * 250)); // stagger the first sends
+      while (!failed && next < batches.length) {
+        const [i, n] = batches[next++];
+        try {
+          const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...groups.slice(i, i + n).flat());
+          const sig = await sendTx(this.conn, tx, [this.supplier]);
+          console.log(`${label} ${i}..${i + n - 1}: ${sig}`);
+          landed(i, n);
+        } catch (e) {
+          failed = e as Error;
+        }
+      }
+    };
+    await Promise.all([0, 1, 2].map(worker));
+    if (failed) throw failed;
   }
 
   async afterUpdate(x: AfterUpdate) {
     const w = x.state.world_id;
     const markets = this.load(x.dir);
-    // 1. Settle this update's markets from the feed.
-    const due = markets.filter((m) => m.update === x.update && !m.resolved);
-    const resolves: TransactionInstruction[][] = [];
-    for (const m of due) {
-      const feed = await PublicKey.createWithSeed(this.supplier.publicKey, feedSeed(this.tag, w, m.people), this.feedProgram);
-      resolves.push([
-        new TransactionInstruction({
-          programId: this.program,
-          keys: [
-            { pubkey: new PublicKey(m.address), isSigner: false, isWritable: true },
-            { pubkey: feed, isSigner: false, isWritable: false },
-          ],
-          data: Buffer.from([2]),
-        }),
-      ]);
-    }
-    if (resolves.length) {
-      await this.sendAll(`resolve u${x.update}`, resolves);
-      for (const m of due) m.resolved = true;
-      this.save(x.dir, markets);
-      // The demo accounts' winnings and refunds go straight back to them.
-      await this.wallets.claimAll(due).catch((e) => console.error(`claims failed: ${(e as Error).message}`));
-    }
-    // 2. Open the next update's markets, one per living people.
+    // 1. Open the next update's markets first, one per living people, so bets can start at once.
     const next = x.update + 1;
     const closeUnix = Math.floor(x.nextTickMs / 1000) - 60;
     const rent = await rpc(() => this.conn.getMinimumBalanceForRentExemption(MARKET_LEN));
@@ -167,10 +160,42 @@ export class Keeper {
       ]);
       fresh.push({ address: address.toBase58(), people: p.id, update: next, line: bigToFixed(line), closeUnix, resolved: false });
     }
+    let openFailed: Error | null = null;
     if (opens.length) {
-      await this.sendAll(`open markets u${next}`, opens);
-      this.save(x.dir, [...markets, ...fresh]);
+      const live: Market[] = [];
+      // A failed open must not stop this update's markets from settling, so settle first, then report it.
+      await this.sendAll(`open markets u${next}`, opens, (first, count) => {
+        live.push(...fresh.slice(first, first + count));
+        this.save(x.dir, [...markets, ...live]);
+        this.wallets.invalidate();
+      }).catch((e) => { openFailed = e as Error; console.error(`opening u${next} markets failed after ${live.length} of ${opens.length}: ${openFailed.message}`); });
+      markets.push(...live);
     }
+    // 2. Then settle this update's markets from the feed.
+    const due = markets.filter((m) => m.update === x.update && !m.resolved);
+    const resolves: TransactionInstruction[][] = [];
+    for (const m of due) {
+      const feed = await PublicKey.createWithSeed(this.supplier.publicKey, feedSeed(this.tag, w, m.people), this.feedProgram);
+      resolves.push([
+        new TransactionInstruction({
+          programId: this.program,
+          keys: [
+            { pubkey: new PublicKey(m.address), isSigner: false, isWritable: true },
+            { pubkey: feed, isSigner: false, isWritable: false },
+          ],
+          data: Buffer.from([2]),
+        }),
+      ]);
+    }
+    if (resolves.length) {
+      await this.sendAll(`resolve u${x.update}`, resolves);
+      for (const m of due) m.resolved = true;
+      this.save(x.dir, markets);
+      this.wallets.invalidate();
+      // The demo accounts' winnings and refunds go straight back to them.
+      await this.wallets.claimAll(due).catch((e) => console.error(`claims failed: ${(e as Error).message}`));
+    }
+    if (openFailed) throw openFailed;
   }
 }
 

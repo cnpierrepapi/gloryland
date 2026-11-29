@@ -90,6 +90,11 @@ export class Wallets {
     return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(this.dir, `${id}.json`), "utf8")) as number[]));
   }
 
+  /** Drop the cached market list (the keeper calls this whenever markets.json changes). */
+  invalidate() {
+    this.listCache = null;
+  }
+
   /** getMultipleAccountsInfo in chunks of 100, the RPC's limit per call. */
   private async many(keys: PublicKey[]) {
     const out: Awaited<ReturnType<Connection["getMultipleAccountsInfo"]>> = [];

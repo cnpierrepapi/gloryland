@@ -196,3 +196,5 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f3dfae; col
 .gl-dmarket:not(:empty) { background: #fff8e1; border-radius: 14px; padding: 4px 12px 10px; margin: 8px 0; }
 .gl-dmarket h3 { margin: 6px 0 2px; }
 .gl-dmarket p { margin: 2px 0 8px; font-size: 0.84rem; }
+
+.gl-opening { display: block; margin: 6px 0; padding: 6px 10px; border-radius: 10px; background: #fff1c4; color: var(--ink); font-size: 0.8rem; }

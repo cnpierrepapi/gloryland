@@ -77,8 +77,19 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
       text: `${name} ${line} ${parent ?? ""} ${L?.temperament ?? ""}`.toLowerCase() };
   }
 
-  const nextUpdate = () => Math.max(0, ...markets.map((m) => m.update));
+  // The update being bet on is the one after the world's current update (or a newer one the list already has).
+  // Right after an update the keeper opens its markets batch by batch, so for a short while only some are open.
+  const nextUpdate = () => Math.max((getWorld()?.state.update ?? -1) + 1, ...markets.map((m) => m.update), 0);
   const openMarkets = () => markets.filter((m) => m.update === nextUpdate() && m.outcome === "open");
+  const alive = () => getWorld()?.state.peoples.filter((p) => p.status === "alive").length ?? 0;
+  const running = () => { const w = getWorld(); return !!w && Date.now() / 1000 >= w.nextUpdateUnix - 1; };
+  const opening = () => !running() && markets.filter((m) => m.update === nextUpdate()).length < alive();
+  function status() {
+    const w = getWorld(), n = nextUpdate();
+    if (running()) return `Update ${(w?.state.update ?? 0) + 1} is running: the leaders are choosing. New markets open right after.`;
+    if (opening()) return `Update ${n - 1} is settling. Markets for update ${n} are opening: <b>${markets.filter((m) => m.update === n).length} of ${alive()}</b> so far.`;
+    return "";
+  }
   // What 1 SOL on a side would return if the pots stayed as they are after your bet.
   const pays = (m, side) => { const Y = +m.yes + (side === "YES" ? stake : 0), N = +m.no + (side === "NO" ? stake : 0), mine = side === "YES" ? Y : N; return mine > 0 ? (Y + N) / mine : 1; };
 
@@ -124,12 +135,13 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
   // The corner card: when bets close and the four biggest pots.
   function renderCorner() {
     const rows = [...openMarkets()].sort((a, b) => b.yes + b.no - (a.yes + a.no) || a.people - b.people).slice(0, 4);
-    listEl.innerHTML = rows.length
+    const st = status();
+    listEl.innerHTML = (st ? `<p class="gl-opening">${st}</p>` : "") + (rows.length
       ? `<p class="gl-q">UP or DOWN at update ${nextUpdate()}: <b>${openMarkets().length}</b> markets open.</p>
          <ul>${rows.map((m) => `<li data-people="${m.people}"><button class="gl-who">${esc(info(m.people).name)}</button>
            <span class="gl-line">${info(m.people).index.toFixed(1)} → ${(+m.line).toFixed(2)}</span>
            <span class="gl-pots"><em class="yes">▲ ${sol(m.yes)}</em> <em class="no">▼ ${sol(m.no)}</em></span>${betButtons(m)}</li>`).join("")}</ul>`
-      : `<p class="gl-muted">The next markets open after the next update.</p>`;
+      : st ? "" : `<p class="gl-muted">The next markets open after the next update.</p>`);
     wire(listEl);
   }
 
@@ -158,7 +170,8 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
   function renderView() {
     if (view.hidden) return;
     const next = nextUpdate();
-    view.querySelector("#gl-mv-q").innerHTML = `Will each people's index end <b>UP</b> (at or above its line) or <b>DOWN</b> after update ${next}?`;
+    const st = status();
+    view.querySelector("#gl-mv-q").innerHTML = `Will each people's index end <b>UP</b> (at or above its line) or <b>DOWN</b> after update ${next}?${st ? `<span class="gl-opening">${st}</span>` : ""}`;
     view.querySelector("#gl-mv-n-open").textContent = openMarkets().length || "";
     view.querySelector(".gl-mv-tools").style.display = tab === "open" ? "" : "none";
     if (tab === "open") {
@@ -186,7 +199,7 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
               ${betButtons(m) || (me ? `<p class="gl-muted">Bets closed.</p>` : `<p class="gl-muted">Sign in above to bet.</p>`)}
             </article>`;
           }).join("")}</div>`
-        : `<p class="gl-muted">${openMarkets().length ? "No people matches that search." : "The next markets open after the next update."}</p>`;
+        : `<p class="gl-muted">${openMarkets().length ? "No people matches that search." : st || "The next markets open after the next update."}</p>`;
     } else if (!me) {
       body.innerHTML = `<p class="gl-muted">Sign in above to see your bets.</p>`;
     } else {
@@ -275,14 +288,18 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
   // The clocks tick every second without redrawing anything you might be typing in.
   setInterval(() => {
     const m = openMarkets()[0];
-    const t = m ? mmss(m.closeUnix - Date.now() / 1000) : "–";
+    const t = m ? mmss(m.closeUnix - Date.now() / 1000) : running() ? "running" : opening() ? "opening" : "–";
     view.querySelector("#gl-mv-close").textContent = t;
     root.querySelector("#gl-mclose").textContent = m ? `· bets close in ${t}` : "";
   }, 1000);
 
+  // Every 15 s normally; every 3 s while an update runs or its markets are still opening.
+  async function loop() {
+    await refreshList();
+    setTimeout(loop, running() || opening() ? 3000 : 15000);
+  }
   refreshMe();
-  refreshList();
-  setInterval(refreshList, 15000);
+  loop();
   setInterval(refreshMe, 30000);
   return { refresh: refreshList, open: openView };
 }

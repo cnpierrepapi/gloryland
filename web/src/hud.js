@@ -30,7 +30,9 @@ export function createHud(root, { onSelect } = {}) {
   function tick() {
     if (!data) return;
     const now = Date.now() / 1000, s = data.state;
-    dial.innerHTML = `update ${s.update} · ${fmtYears(s.year)} · next update in <b>${mmss(data.nextUpdateUnix - now)}</b> · markets close in <b>${mmss(data.marketsCloseUnix - now)}</b>`;
+    dial.innerHTML = now >= data.nextUpdateUnix
+      ? `update ${s.update} · ${fmtYears(s.year)} · <b>update ${s.update + 1} is running…</b> the leaders are choosing`
+      : `update ${s.update} · ${fmtYears(s.year)} · next update in <b>${mmss(data.nextUpdateUnix - now)}</b> · markets close in <b>${now >= data.marketsCloseUnix ? "closed until the update" : mmss(data.marketsCloseUnix - now)}</b>`;
   }
   setInterval(tick, 1000);
 
