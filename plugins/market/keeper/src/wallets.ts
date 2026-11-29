@@ -218,7 +218,7 @@ export class Wallets {
       const infos = await this.many(recent.map((m) => new PublicKey(m.address)));
       const out = recent.map((m, i) => {
         const d = infos[i]?.data;
-        return { ...m, yes: d ? Number(d.readBigUInt64LE(105)) / 1e9 : 0, no: d ? Number(d.readBigUInt64LE(113)) / 1e9 : 0, outcome: d ? OUTCOMES[d[121]] : "open" };
+        return { ...m, yes: d ? Number(d.readBigUInt64LE(105)) / 1e9 : 0, no: d ? Number(d.readBigUInt64LE(113)) / 1e9 : 0, outcome: d ? OUTCOMES[d[121]] : (m.outcome ?? "open") };
       });
       this.listCache = { at: Date.now(), body: out };
       return json(res, 200, out), true;

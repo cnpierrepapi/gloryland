@@ -24,7 +24,11 @@ const CENT = 10n ** 10n; // 0.01 at 10^12
 type People = { id: number; status: string; index: string };
 type State = { world_id: string; update: number; peoples: People[] };
 export type AfterUpdate = { update: number; state: State; nextTickMs: number; dir: string };
-export type Market = { address: string; people: number; update: number; line: string; closeUnix: number; resolved: boolean };
+export type Market = {
+  address: string; people: number; update: number; line: string; closeUnix: number; resolved: boolean;
+  /** Set once the market's rent is back with the supplier (settled with no bets) or it is kept (it took bets). */
+  closed?: boolean; kept?: boolean; outcome?: string;
+};
 
 export function fixedToBig(s: string): bigint {
   const m = /^(\d+)\.(\d{12})$/.exec(s);
@@ -133,6 +137,43 @@ export class Keeper {
     if (failed) throw failed;
   }
 
+  /** The market program's `close` on settled markets with no bets: their rent goes back to the supplier. */
+  private async closeIdle(dir: string) {
+    const markets = this.load(dir);
+    const cand = markets.filter((m) => m.resolved && !m.closed && !m.kept);
+    if (!cand.length) return;
+    const infos: Awaited<ReturnType<Connection["getMultipleAccountsInfo"]>> = [];
+    for (let i = 0; i < cand.length; i += 100) infos.push(...(await rpc(() => this.conn.getMultipleAccountsInfo(cand.slice(i, i + 100).map((m) => new PublicKey(m.address))))));
+    const ixs: TransactionInstruction[][] = [];
+    const closing: Market[] = [];
+    cand.forEach((m, i) => {
+      const d = infos[i]?.data;
+      if (!d) return void (m.closed = true);
+      if (d[121] === 0) return; // not settled on chain yet
+      m.outcome = ["open", "yes", "no", "refund"][d[121]];
+      if (d.readBigUInt64LE(105) !== 0n || d.readBigUInt64LE(113) !== 0n) return void (m.kept = true);
+      closing.push(m);
+      ixs.push([new TransactionInstruction({
+        programId: this.program,
+        keys: [
+          { pubkey: new PublicKey(m.address), isSigner: false, isWritable: true },
+          { pubkey: this.supplier.publicKey, isSigner: false, isWritable: true },
+        ],
+        data: Buffer.from([4]),
+      })]);
+    });
+    this.save(dir, markets);
+    if (!ixs.length) return;
+    const before = await rpc(() => this.conn.getBalance(this.supplier.publicKey));
+    await this.sendAll("close markets", ixs, (first, count) => {
+      for (const m of closing.slice(first, first + count)) m.closed = true;
+      this.save(dir, markets);
+      this.wallets.invalidate();
+    });
+    const after = await rpc(() => this.conn.getBalance(this.supplier.publicKey));
+    console.log(`closed ${closing.length} settled markets with no bets: +${((after - before) / 1e9).toFixed(4)} SOL back to the supplier`);
+  }
+
   async afterUpdate(x: AfterUpdate) {
     const w = x.state.world_id;
     const markets = this.load(x.dir);
@@ -209,6 +250,8 @@ export class Keeper {
       // The demo accounts' winnings and refunds go straight back to them.
       await this.wallets.claimAll(due).catch((e) => console.error(`claims failed: ${(e as Error).message}`));
     }
+    // 3. Give back the rent of every settled market that never took a bet, this update's and any older ones.
+    await this.closeIdle(x.dir).catch((e) => console.error(`closing markets failed: ${(e as Error).message}`));
     if (openFailed) throw openFailed;
   }
 }

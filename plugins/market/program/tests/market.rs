@@ -474,3 +474,46 @@ fn payout_rule_edges() {
         "too big for u64 is refused, not wrapped"
     );
 }
+
+impl T {
+    fn close_to(&mut self, to: Pubkey) -> InstructionResult {
+        let m = self.market;
+        self.run(
+            vec![ix::CLOSE],
+            vec![AccountMeta::new(m, false), AccountMeta::new(to, false)],
+        )
+    }
+}
+
+#[test]
+fn a_settled_market_with_no_bets_gives_its_rent_back_to_its_creator() {
+    let mut t = T::new();
+    let c = t.creator;
+    assert_eq!(
+        t.close_to(c).program_result,
+        custom(MarketError::NotResolved)
+    );
+    t.post(2, 10_200);
+    assert!(t.resolve().program_result.is_ok());
+    let stranger = t.bettor(SOL);
+    assert_eq!(
+        t.close_to(stranger).program_result,
+        custom(MarketError::NotCreator)
+    );
+    let (before, rent) = (t.bal(&c), t.bal(&t.market.clone()));
+    assert!(t.close_to(c).program_result.is_ok());
+    assert_eq!(t.bal(&c), before + rent);
+    assert_eq!(t.bal(&t.market.clone()), 0);
+}
+
+#[test]
+fn a_market_that_took_bets_is_never_closed() {
+    let mut t = T::new();
+    let a = t.bettor(SOL);
+    assert!(t.bet(a, ix::YES, 5_000).program_result.is_ok());
+    t.post(2, 10_200);
+    assert!(t.resolve().program_result.is_ok());
+    assert!(t.claim(a).program_result.is_ok());
+    let c = t.creator;
+    assert_eq!(t.close_to(c).program_result, custom(MarketError::HasBets));
+}

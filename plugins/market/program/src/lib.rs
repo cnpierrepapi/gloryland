@@ -9,6 +9,9 @@
 //!   when the index is at or above the line. If either side has no bets, everyone gets their stake back.
 //! - `claim` pays a winner stake x pot / winning side's total, rounded down; rounding dust stays in the
 //!   market account. Anyone may send a claim, but the SOL only ever goes to the bettor who staked it.
+//! - `close` (29 Nov: devnet SOL is finite) gives a settled market that never took a bet back to the creator
+//!   who paid its rent: no bets means nobody is owed anything. Markets with bets are never closed. Anyone may
+//!   send it; the SOL only ever goes to the market's creator.
 //!
 //! Accounts: Market (made by the runner, owned here; holds the pot on top of its rent) and Stake, one per
 //! (market, bettor), at the address derived from ["stake", market, bettor].
@@ -79,6 +82,7 @@ pub mod ix {
     pub const BET: u8 = 1;
     pub const RESOLVE: u8 = 2;
     pub const CLAIM: u8 = 3;
+    pub const CLOSE: u8 = 4;
     pub const YES: u8 = 1;
     pub const NO: u8 = 0;
 }
@@ -103,6 +107,8 @@ pub enum MarketError {
     BadClock = 15,
     ZeroBet = 16,
     Overflow = 17,
+    HasBets = 18,
+    NotCreator = 19,
 }
 
 impl From<MarketError> for ProgramError {
@@ -248,6 +254,7 @@ pub fn process_instruction(
         ix::BET => bet(program_id, accounts, d),
         ix::RESOLVE => resolve(program_id, accounts, d),
         ix::CLAIM => claim(program_id, accounts, d),
+        ix::CLOSE => close(program_id, accounts, d),
         _ => err(MarketError::BadInstruction),
     }
 }
@@ -482,5 +489,31 @@ fn claim(program_id: &Pubkey, accounts: &[AccountInfo], d: Data) -> ProgramResul
         **from = from.checked_sub(pay).ok_or(MarketError::Overflow)?;
         **to = to.checked_add(pay).ok_or(MarketError::Overflow)?;
     }
+    Ok(())
+}
+
+/// Accounts: market (writable), the market's creator (writable). Anyone may send it.
+fn close(program_id: &Pubkey, accounts: &[AccountInfo], d: Data) -> ProgramResult {
+    let m = account(accounts, 0)?;
+    let to = account(accounts, 1)?;
+    d.done()?;
+    market_account(m, program_id)?;
+    {
+        let md = m.try_borrow_data()?;
+        if md[market::OUTCOME] == OPEN {
+            return err(MarketError::NotResolved);
+        }
+        if get_u64(&md, market::YES) != 0 || get_u64(&md, market::NO) != 0 {
+            return err(MarketError::HasBets);
+        }
+        if md[market::CREATOR..market::CREATOR + 32] != *to.key.as_ref() || !to.is_writable {
+            return err(MarketError::NotCreator);
+        }
+    }
+    m.try_borrow_mut_data()?.fill(0);
+    let mut from = m.try_borrow_mut_lamports()?;
+    let mut dest = to.try_borrow_mut_lamports()?;
+    **dest = dest.checked_add(**from).ok_or(MarketError::Overflow)?;
+    **from = 0;
     Ok(())
 }
