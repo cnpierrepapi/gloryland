@@ -57,6 +57,9 @@ export function createHud(root, { onSelect } = {}) {
       </div>
       <h3>What they chose</h3>
       <ol class="gl-said">${said.map((x) => `<li><span class="gl-choice ${x.choice.toLowerCase()}">${x.choice}</span> ${x.fallback ? "<i>(no answer: held by the public rule)</i>" : `“${esc(x.line)}”`} <small>update ${x.update}</small></li>`).join("") || "<li><i>no choices yet</i></li>"}</ol>
+      <details><summary>What the temperament does</summary><p>It is one line in the leader's prompt every update, so it shapes what the AI chooses. No law reads it: food, births, deaths and the index only change through the choices.</p></details>
+      <details><summary>How their numbers work</summary><p>Food security is what their land feeds (19.83 people per 100 km²) over how many they are. Above 1 they grow, below 1 they go hungry. The index is 100 × √(people / people at start) × (food / food at start)^¼ × (skills)^¼, and skills don't move yet.</p></details>
+      ${(() => { const kids = Object.values(data.leaders).filter((x) => x.parent === selected); return kids.length || parent ? `<details><summary>Family</summary><p>${parent ? `Split from ${esc(parent)}'s people. ` : ""}${kids.length ? `Peoples that split from them: ${kids.map((k) => esc(k.name ?? `people ${k.people}`)).join(", ")}.` : ""}</p></details>` : ""; })()}
       <div id="gl-dossier-market"></div>
       ${feed ? `<a class="gl-chain" href="${explorer(feed)}" target="_blank" rel="noopener">this people's feed on Solana ↗</a>` : ""}`;
     dossier.querySelector(".gl-x").addEventListener("click", () => { dossier.hidden = true; selected = null; });

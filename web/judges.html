@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GLORYLAND for judges: the 30-second version</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+    <style>
+      :root { --ink: #1d1430; --display: "Bricolage Grotesque", system-ui, sans-serif; --body: "Instrument Sans", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, #3d8fd8 0%, #9fd0ef 55%, #dcebf5 100%); color: var(--ink); font: 1.02rem/1.55 var(--body); display: grid; place-items: start center; padding: 40px 16px; }
+      main { width: min(760px, 100%); background: #fffdf7; border-radius: 26px; padding: 30px 34px; box-shadow: 0 24px 70px rgba(29, 20, 48, 0.25); border-top: 8px solid #ffc93c; }
+      h1 { font: 800 2.1rem/1.1 var(--display); margin: 0 0 6px; }
+      h2 { font: 800 1.1rem var(--display); margin: 22px 0 4px; }
+      p { margin: 6px 0; }
+      code, .mono { font-family: var(--mono); font-size: 0.84rem; background: #f3eefb; padding: 1px 6px; border-radius: 6px; word-break: break-all; }
+      a { color: #5b2fd6; }
+      .lede { font-size: 1.12rem; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+      .row a { text-decoration: none; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 999px; font: 800 0.9rem var(--display); }
+      .row a.light { background: #ffe9a8; color: var(--ink); }
+      small { color: #5b5170; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>GLORYLAND, the 30-second version</h1>
+      <p class="lede">The real Earth 300,000 years ago, run by AI leaders of every human species we know lived then. Every 15 minutes each leader picks EXPAND, SPLIT or HOLD for their people. The world runs five years under public laws. Each people's index goes on Solana, and you bet UP or DOWN on it.</p>
+
+      <h2>Nobody can ask the AI twice</h2>
+      <p>Before a single model call, the fingerprint of every prompt goes on chain. After the calls, the fingerprint of the replies and every request ID go on chain too. The feed program refuses an update until both are there. So you can't keep re-asking until you like the answer. The chain already holds the question.</p>
+
+      <h2>The chain does the maths</h2>
+      <p>Suppliers post raw numbers (headcount, food, skills). The program works out the index itself with the same Rust code the engine runs. We read all 14 feeds back from devnet and checked them against the engine: 14 out of 14 matched to the last digit.</p>
+
+      <h2>No dice</h2>
+      <p>Same start, same log, same world, byte for byte. <code>glory_run verify</code> rebuilds the whole run from the start and the log. The only unknown is the AI's choice, and it's made after the markets close.</p>
+
+      <h2>Money stays out of the world</h2>
+      <p>The feed holds no SOL and moves none. A test scans every Rust file for money words, and money code is allowed in <code>plugins/</code> only. The market is just one plug-in reading the feed. Anyone can build another.</p>
+
+      <h2>Where to check</h2>
+      <p>Feed program <a class="mono" href="https://explorer.solana.com/address/5EcvJji8Wr5beUCdv2MKCu5VFKe8G12SCfn9JY78RBwC?cluster=devnet" target="_blank" rel="noopener">5EcvJji8…RBwC</a><br />
+      Market plug-in <a class="mono" href="https://explorer.solana.com/address/GF8Ssu8fGsnq1j6ohqs5dvBZrkV3AVe7pPKfErEBRbMB?cluster=devnet" target="_blank" rel="noopener">GF8Ssu8f…BRbMB</a><br />
+      145 tests (Rust, both programs in Mollusk, the runner, the keeper). An update of 8 feeds costs 226,279 compute units, measured.</p>
+      <p><small>Said plainly: food is a land-times-density stand-in, skills don't move yet, the clock is a fixed five years. The README lists every stand-in and where the real law goes.</small></p>
+
+      <div class="row">
+        <a href="/">Open the world</a>
+        <a class="light" href="https://github.com/cnpierrepapi/gloryland" target="_blank" rel="noopener">The code</a>
+        <a class="light" href="https://github.com/cnpierrepapi/gloryland#readme" target="_blank" rel="noopener">The README</a>
+      </div>
+    </main>
+  </body>
+</html>

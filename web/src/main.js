@@ -2,6 +2,7 @@
 import { startWorld } from "./world.js";
 import { createPeople } from "./people.js";
 import { createHud } from "./hud.js";
+import { createGuide } from "./guide.js";
 import { createMarkets } from "../../plugins/market/ui/panel.js";
 
 const stills = new URLSearchParams(location.search).has("stills");
@@ -29,12 +30,14 @@ let data = null;
 const people = createPeople(world, { onSelect: (id) => window.dispatchEvent(new CustomEvent("gl:select", { detail: id })) });
 const hud = createHud(hudEl);
 const markets = createMarkets(hudEl, { getWorld: () => data, select: (id) => people.select(id) });
+const guide = createGuide(hudEl, { select: (id) => people.select(id) });
 async function refresh() {
   const d = await fetchWorld();
   if (!d) return;
   data = d;
   people.update(d);
   hud.update(d);
+  guide.update(d);
 }
 await refresh();
 markets.refresh();
