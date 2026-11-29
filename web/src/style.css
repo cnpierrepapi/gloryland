@@ -198,3 +198,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f3dfae; col
 .gl-dmarket p { margin: 2px 0 8px; font-size: 0.84rem; }
 
 .gl-opening { display: block; margin: 6px 0; padding: 6px 10px; border-radius: 10px; background: #fff1c4; color: var(--ink); font-size: 0.8rem; }
+
+.gl-phantom { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 2px; border: 0; border-radius: 12px; padding: 10px; font: 800 0.88rem var(--display); background: #ab9ff2; color: #1c1640; cursor: pointer; text-align: center; text-decoration: none; }
+.gl-mv-me .gl-phantom { max-width: 520px; }
+.gl-ph-tag { font: 800 0.66rem var(--mono); background: #ab9ff2; color: #1c1640; border-radius: 6px; padding: 1px 6px; }

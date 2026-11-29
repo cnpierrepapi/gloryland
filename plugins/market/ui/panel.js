@@ -4,6 +4,33 @@
 //
 // Three places: a short "hot markets" card in the corner, the full Markets screen (search, sort, every open market,
 // my open bets, my history), and an UP/DOWN block inside each people's dossier.
+import { Buffer } from "buffer";
+import { PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, Transaction, TransactionInstruction } from "@solana/web3.js";
+
+// Your own wallet: Phantom signs each bet in its own window; the server only passes the signed bet on to devnet.
+const phantom = () => window.phantom?.solana ?? (window.solana?.isPhantom ? window.solana : null);
+
+/** The market program's bet instruction (same bytes as the keeper's betIx). */
+function betIx(program, market, bettor, yes, lamports, rent) {
+  const d = Buffer.alloc(18);
+  d[0] = 1;
+  d[1] = yes ? 1 : 0;
+  d.writeBigUInt64LE(BigInt(lamports), 2);
+  d.writeBigUInt64LE(BigInt(rent), 10);
+  const stake = PublicKey.findProgramAddressSync([Buffer.from("stake"), market.toBuffer(), bettor.toBuffer()], program)[0];
+  return new TransactionInstruction({
+    programId: program,
+    data: d,
+    keys: [
+      { pubkey: market, isSigner: false, isWritable: true },
+      { pubkey: stake, isSigner: false, isWritable: true },
+      { pubkey: bettor, isSigner: true, isWritable: true },
+      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      { pubkey: SYSVAR_CLOCK_PUBKEY, isSigner: false, isWritable: false },
+    ],
+  });
+}
+
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const mmss = (s) => (s <= 0 ? "closed" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);
 const sol = (x) => `${(+x).toFixed(3)} SOL`;
@@ -41,6 +68,7 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
   const meEl = root.querySelector("#gl-me"), listEl = root.querySelector("#gl-mlist");
   const view = root.querySelector("#gl-mview"), body = view.querySelector("#gl-mv-body"), search = view.querySelector("#gl-mv-search"), sortSel = view.querySelector("#gl-mv-sort");
   let token = localStorage.getItem("gl-token"), me = null, markets = [], busy = false, tab = "open", stake = STAKES[0];
+  let own = null; // the connected Phantom wallet's public key, when there is one
 
   // The Markets chip goes first in the top-right row, once the guide has made the row.
   setTimeout(() => {
@@ -95,9 +123,12 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
 
   function renderMe() {
     const signin = `<form class="gl-signin"><input type="email" required placeholder="email (demo sign-in)" aria-label="email" /><button>Sign in</button></form>
-      <p class="gl-muted">Demo: no email is sent. You get a wallet with a little devnet SOL to bet with.</p>`;
+      <p class="gl-muted">Demo: no email is sent. You get a wallet with a little devnet SOL to bet with.</p>
+      ${phantom() ? `<button class="gl-phantom">Connect Phantom</button>` : `<a class="gl-phantom" href="https://phantom.com/download" target="_blank" rel="noopener">Get Phantom to bet from your own wallet ↗</a>`}
+      <p class="gl-muted">Your own wallet: set Phantom to devnet (Settings → Developer settings → Testnet mode, Solana Devnet).</p>`;
     const open = me ? me.stakes.filter((s) => s.outcome === "open") : [];
-    const wallet = me ? `<p class="gl-wallet"><a href="${explorer(me.address)}" target="_blank" rel="noopener">${me.address.slice(0, 4)}…${me.address.slice(-4)}</a> · <b>${sol(me.sol)}</b>${open.length ? ` · <button class="gl-link" data-go="mine">${open.length} open bet${open.length > 1 ? "s" : ""}</button>` : ""}</p>` : signin;
+    const wallet = me ? `<p class="gl-wallet">${own ? "<span class=\"gl-ph-tag\">Phantom</span> " : ""}<a href="${explorer(me.address)}" target="_blank" rel="noopener">${me.address.slice(0, 4)}…${me.address.slice(-4)}</a> · <b>${sol(me.sol)}</b>${open.length ? ` · <button class="gl-link" data-go="mine">${open.length} open bet${open.length > 1 ? "s" : ""}</button>` : ""} · <button class="gl-link" data-out>${own ? "disconnect" : "sign out"}</button></p>
+      ${own && me.sol < 0.01 ? `<p class="gl-muted">Need devnet SOL? <a href="https://faucet.solana.com/" target="_blank" rel="noopener">faucet.solana.com ↗</a></p>` : ""}` : signin;
     for (const el of [meEl, view.querySelector("#gl-mv-me")]) {
       el.innerHTML = wallet;
       el.querySelector("form")?.addEventListener("submit", async (e) => {
@@ -114,13 +145,41 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
         }
       });
       el.querySelector("[data-go]")?.addEventListener("click", (e) => openView(e.target.dataset.go));
+      el.querySelector("button.gl-phantom")?.addEventListener("click", (e) => connect(e.target));
+      el.querySelector("[data-out]")?.addEventListener("click", async () => {
+        if (own) { await phantom()?.disconnect?.().catch(() => {}); own = null; localStorage.removeItem("gl-phantom"); }
+        else { token = null; localStorage.removeItem("gl-token"); }
+        me = null;
+        renderMe();
+        renderView();
+        renderCorner();
+      });
     }
     const n = (k, v) => (view.querySelector(`#gl-mv-n-${k}`).textContent = v ? v : "");
     n("mine", open.length);
     n("past", me ? me.stakes.length - open.length : 0);
   }
 
+  async function connect(btn) {
+    try {
+      btn.textContent = "opening Phantom…";
+      const r = await phantom().connect();
+      own = new PublicKey(r.publicKey.toString());
+      localStorage.setItem("gl-phantom", "1");
+      await refreshMe();
+      renderCorner();
+    } catch (err) {
+      btn.textContent = err?.message ? `Phantom: ${err.message}`.slice(0, 60) : "Connect Phantom";
+    }
+  }
+
   async function refreshMe() {
+    if (own) {
+      try { me = await api(`/api/market/stakes?address=${own.toBase58()}`); } catch { /* keep the last read */ }
+      renderMe();
+      if (!view.hidden) renderView();
+      return;
+    }
     if (token) {
       try { me = await api("/api/market/me"); } catch { me = null; token = null; localStorage.removeItem("gl-token"); }
     }
@@ -232,7 +291,17 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
     const was = btn.innerHTML;
     btn.textContent = "placing…";
     try {
-      await api("/api/market/bet", { method: "POST", body: JSON.stringify({ market, side, sol: stake }) });
+      if (own) {
+        btn.textContent = "approve in Phantom…";
+        const c = await api("/api/market/chain");
+        const tx = new Transaction({ feePayer: own, recentBlockhash: c.blockhash })
+          .add(betIx(new PublicKey(c.program), new PublicKey(market), own, side === "YES", Math.round(stake * 1e9), c.stakeRent));
+        const signed = await phantom().signTransaction(tx);
+        btn.textContent = "placing…";
+        await api("/api/market/relay", { method: "POST", body: JSON.stringify({ tx: Buffer.from(signed.serialize()).toString("base64") }) });
+      } else {
+        await api("/api/market/bet", { method: "POST", body: JSON.stringify({ market, side, sol: stake }) });
+      }
       btn.textContent = `${SIDE[side]} ✓`;
       await Promise.all([refreshList(), refreshMe()]);
     } catch (err) {
@@ -297,6 +366,9 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
   async function loop() {
     await refreshList();
     setTimeout(loop, running() || opening() ? 3000 : 15000);
+  }
+  if (localStorage.getItem("gl-phantom") && phantom()) {
+    phantom().connect({ onlyIfTrusted: true }).then((r) => { own = new PublicKey(r.publicKey.toString()); refreshMe(); renderCorner(); }).catch(() => localStorage.removeItem("gl-phantom"));
   }
   refreshMe();
   loop();

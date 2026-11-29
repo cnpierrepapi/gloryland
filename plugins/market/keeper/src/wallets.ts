@@ -4,7 +4,11 @@
 //
 // Routes: POST /api/market/signin {email}; GET /api/market/me; POST /api/market/bet {market, side, sol};
 //         GET /api/market/list (open and recent markets with their pots, read from chain).
-import { Connection, Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, Transaction, TransactionInstruction } from "@solana/web3.js";
+// Own wallets (Phantom): GET /api/market/chain (blockhash + stake rent to build a bet); POST /api/market/relay {tx}
+//         (a bet the wallet already signed, passed on to devnet: only a single market-program bet is accepted);
+//         GET /api/market/stakes?address= (any wallet's bets, public on chain anyway). Connected wallets are
+//         remembered so their winnings are claimed for them like the demo wallets'.
+import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { rpc, sendTx } from "./sendtx.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -102,6 +106,37 @@ export class Wallets {
     return out;
   }
 
+  /** Wallets that bet through the relay (their own keys; we only remember the address to pay out winnings). */
+  external(): string[] {
+    const f = join(this.dir, "external.json");
+    return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as string[]) : [];
+  }
+
+  private remember(address: string) {
+    const all = this.external();
+    if (!all.includes(address)) writeFileSync(join(this.dir, "external.json"), JSON.stringify([...all, address].slice(-500)));
+  }
+
+  /** Every bet of `owner` in the last ten updates' markets, each with its market's pots, outcome and payout. */
+  private async stakesOf(owner: PublicKey, stateDir: string) {
+    const all = this.markets(stateDir);
+    const top = Math.max(0, ...all.map((m) => m.update));
+    const recent = all.filter((m) => m.update > top - 10);
+    const st = await this.many(recent.map((m) => stakeAddress(this.program, new PublicKey(m.address), owner)));
+    const mine = recent.flatMap((m, i) => (st[i] ? [{ m, d: st[i]!.data }] : []));
+    const mk = await this.many(mine.map(({ m }) => new PublicKey(m.address)));
+    const stakes = mine.map(({ m, d }, i) => {
+      const yes = Number(d.readBigUInt64LE(69)) / 1e9, no = Number(d.readBigUInt64LE(77)) / 1e9;
+      const md = mk[i]?.data;
+      const Y = md ? Number(md.readBigUInt64LE(105)) / 1e9 : 0, N = md ? Number(md.readBigUInt64LE(113)) / 1e9 : 0;
+      const outcome = md ? OUTCOMES[md[121]] : "open";
+      // Pari-mutuel, no fee: the winning side shares the whole pot in proportion to stake; a refund returns stakes.
+      const payout = outcome === "yes" ? (Y > 0 ? (yes * (Y + N)) / Y : 0) : outcome === "no" ? (N > 0 ? (no * (Y + N)) / N : 0) : outcome === "refund" ? yes + no : null;
+      return { market: m.address, people: m.people, update: m.update, line: m.line, closeUnix: m.closeUnix, yes, no, potYes: Y, potNo: N, outcome, payout, claimed: d[85] === 1 };
+    });
+    return { address: owner.toBase58(), sol: (await rpc(() => this.conn.getBalance(owner))) / 1e9, stakes };
+  }
+
   ids(): string[] {
     return readdirSync(this.dir).filter((f) => /^[0-9a-f]{16}\.json$/.test(f)).map((f) => f.slice(0, 16));
   }
@@ -119,7 +154,8 @@ export class Wallets {
   /** Claim every winning or refunded stake of every demo wallet in these resolved markets (the supplier pays the fees). */
   async claimAll(resolved: Market[]) {
     const pairs: [PublicKey, PublicKey][] = [];
-    for (const id of this.ids()) for (const m of resolved) pairs.push([new PublicKey(m.address), this.keyOf(id).publicKey]);
+    const owners = [...this.ids().map((id) => this.keyOf(id).publicKey), ...this.external().map((a) => new PublicKey(a))];
+    for (const o of owners) for (const m of resolved) pairs.push([new PublicKey(m.address), o]);
     const ixs: TransactionInstruction[] = [];
     for (let i = 0; i < pairs.length; i += 100) {
       const chunk = pairs.slice(i, i + 100);
@@ -168,29 +204,44 @@ export class Wallets {
       this.listCache = { at: Date.now(), body: out };
       return json(res, 200, out), true;
     }
+    if (route === "GET /api/market/chain") {
+      const { blockhash } = await rpc(() => this.conn.getLatestBlockhash("confirmed"));
+      return json(res, 200, { blockhash, stakeRent: await rpc(() => this.conn.getMinimumBalanceForRentExemption(STAKE_LEN)), program: this.program.toBase58() }), true;
+    }
+    if (route === "GET /api/market/stakes") {
+      let owner: PublicKey;
+      try { owner = new PublicKey(url.searchParams.get("address") ?? ""); } catch { return json(res, 400, { error: "not a Solana address" }), true; }
+      return json(res, 200, await this.stakesOf(owner, stateDir)), true;
+    }
+    if (route === "POST /api/market/relay") {
+      let tx: Transaction;
+      try { tx = Transaction.from(Buffer.from(String((await body(req)).tx ?? ""), "base64")); } catch { return json(res, 400, { error: "not a transaction" }), true; }
+      const bets = tx.instructions.filter((ix) => ix.programId.equals(this.program));
+      const others = tx.instructions.filter((ix) => !ix.programId.equals(this.program) && !ix.programId.equals(ComputeBudgetProgram.programId));
+      if (bets.length !== 1 || others.length || bets[0].data[0] !== 1 || bets[0].data.length !== 18) return json(res, 400, { error: "only a single bet can be relayed" }), true;
+      const lamports = Number(bets[0].data.readBigUInt64LE(2));
+      if (!(lamports >= 1_000_000 && lamports <= 1_000_000_000)) return json(res, 400, { error: "bet between 0.001 and 1 SOL" }), true;
+      const m = this.markets(stateDir).find((x) => bets[0].keys[0]?.pubkey.toBase58() === x.address);
+      if (!m || m.resolved || Date.now() / 1000 >= m.closeUnix) return json(res, 400, { error: "bets on this market have closed" }), true;
+      if (!tx.verifySignatures()) return json(res, 400, { error: "the transaction is not signed" }), true;
+      const bettor = bets[0].keys[2].pubkey;
+      const sig = await rpc(() => this.conn.sendRawTransaction(tx.serialize(), { maxRetries: 5 }));
+      for (let i = 0; i < 60; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const st = (await rpc(() => this.conn.getSignatureStatuses([sig]))).value[0];
+        if (st?.err) return json(res, 400, { error: `the bet failed on chain: ${JSON.stringify(st.err)}`, signature: sig }), true;
+        if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) {
+          this.remember(bettor.toBase58());
+          this.listCache = null;
+          return json(res, 200, { signature: sig }), true;
+        }
+      }
+      return json(res, 504, { error: "sent, but not confirmed within a minute", signature: sig }), true;
+    }
     const id = this.auth(req);
     if (!id) return json(res, 401, { error: "sign in first" }), true;
     const me = this.keyOf(id);
-    if (route === "GET /api/market/me") {
-      // Every bet in the last ten updates' markets, each with its market's pots and outcome, so the page can show
-      // open bets and a history (won, lost, refunded, and what came back). Read in chunks of 100 accounts.
-      const all = this.markets(stateDir);
-      const top = Math.max(0, ...all.map((m) => m.update));
-      const recent = all.filter((m) => m.update > top - 10);
-      const st = await this.many(recent.map((m) => stakeAddress(this.program, new PublicKey(m.address), me.publicKey)));
-      const mine = recent.flatMap((m, i) => (st[i] ? [{ m, d: st[i]!.data }] : []));
-      const mk = await this.many(mine.map(({ m }) => new PublicKey(m.address)));
-      const stakes = mine.map(({ m, d }, i) => {
-        const yes = Number(d.readBigUInt64LE(69)) / 1e9, no = Number(d.readBigUInt64LE(77)) / 1e9;
-        const md = mk[i]?.data;
-        const Y = md ? Number(md.readBigUInt64LE(105)) / 1e9 : 0, N = md ? Number(md.readBigUInt64LE(113)) / 1e9 : 0;
-        const outcome = md ? OUTCOMES[md[121]] : "open";
-        // Pari-mutuel, no fee: the winning side shares the whole pot in proportion to stake; a refund returns stakes.
-        const payout = outcome === "yes" ? (Y > 0 ? (yes * (Y + N)) / Y : 0) : outcome === "no" ? (N > 0 ? (no * (Y + N)) / N : 0) : outcome === "refund" ? yes + no : null;
-        return { market: m.address, people: m.people, update: m.update, line: m.line, closeUnix: m.closeUnix, yes, no, potYes: Y, potNo: N, outcome, payout, claimed: d[85] === 1 };
-      });
-      return json(res, 200, { address: me.publicKey.toBase58(), sol: (await this.conn.getBalance(me.publicKey)) / 1e9, stakes }), true;
-    }
+    if (route === "GET /api/market/me") return json(res, 200, await this.stakesOf(me.publicKey, stateDir)), true;
     if (route === "POST /api/market/bet") {
       const b = await body(req);
       const m = this.markets(stateDir).find((x) => x.address === b.market);
