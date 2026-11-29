@@ -8,7 +8,7 @@ Live: https://gloryland.up.railway.app (devnet)
 
 ## What you're looking at
 
-Africa, Europe and Asia as one floating island over a cloud sea. The land is real relief (ETOPO 2022) coloured with NASA's Blue Marble, cut to the same half-degree grid the laws use. Each people's land is tinted, a beam marks their home, and up close you can see the leader and two of their people standing there. The leader's last line floats over them.
+Africa, Europe and Asia on an ocean that runs to the horizon. The land is real relief (ETOPO 2022) coloured with NASA's Blue Marble, cut to the same half-degree grid the laws use. Each people's land is tinted and a beam marks their home. Fly in and you find their camp: a fire, someone knapping stone, someone gathering, the leader talking. Three of them walk wherever the leader's last choice sent them. Out to the new land after an EXPAND, off to found the new people after a SPLIT, foraging across their own ground after a HOLD. The leader's last line floats over the camp.
 
 Tap a people and you get their dossier: temperament, every choice they've made and what they said when they made it, headcount, food, land. No forecasts. The laws are public, so reading the people is your job.
 

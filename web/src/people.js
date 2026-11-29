@@ -209,38 +209,115 @@ export function createPeople(world, { onSelect } = {}) {
     return l?.name ? from : `${from} · leader named next update`;
   }
 
-  async function addFigures(entry, p, home) {
+  /** A small fire: crossed logs and a flickering flame (colour above 1, so it blooms). */
+  function fire() {
+    const g = new THREE.Group();
+    const log = new THREE.MeshLambertMaterial({ color: 0x5a3a22, flatShading: true });
+    for (const a of [0, 1.1, 2.2]) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.34, 5), log);
+      m.rotation.set(Math.PI / 2, 0, a);
+      m.position.y = 0.03;
+      g.add(m);
+    }
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.26, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.1, 0.25) }));
+    flame.position.y = 0.16;
+    g.add(flame);
+    g.userData.flame = flame;
+    return g;
+  }
+
+  // Island-local x, z of a law cell's centre.
+  const xz = (cell) => { const { lat, lon } = cellLatLon(cell); const v = world.toWorld(lat, lon); return [v.x, v.z]; };
+
+  /** The camp: by the fire the leader talks to one who sits, one knaps tools, one gathers; three walk where the
+   *  leader's last choice sends them (EXPAND: out to the new land and back; SPLIT: off to the new people's home;
+   *  HOLD: foraging across their own land). */
+  async function addCamp(entry, p, home) {
     const { lat, lon } = home;
     const skin = skinFor(lat, lon, p.id);
-    const set = [
-      // A short walk from the beacon (inside its glow they could not be seen).
-      { female: p.id % 2 === 0, hair: [p.id % 2 === 0 ? "hair_long" : "hair_buzzed", ...(p.id % 2 ? ["hair_beard"] : [])], off: [0.7, 0.45], play: "Idle_Talking_Loop" },
-      { female: true, hair: ["hair_buns"], off: [0.98, 0.62], play: "Idle_Loop" },
-      { female: false, hair: ["hair_buzzed"], off: [0.5, 0.78], play: "Idle_Loop" },
-    ];
+    const [hx, hz] = xz(p.home);
     const g = new THREE.Group();
-    const base = place(lat, lon);
-    g.position.set(base.x, 0, base.z);
-    for (const [k, s] of set.entries()) {
-      const f = await makeFigure({ female: s.female, skin, cloth: HIDES[(p.id + k) % HIDES.length], hair: s.hair, hairTint: 0x1e1612 });
-      f.root.scale.setScalar(0.5);
-      // Stand on the drawn ground (the faceted surface can sit well above the cell's mean height).
-      f.root.position.set(s.off[0], world.groundY(base.x + s.off[0], base.z + s.off[1]) + 0.01, s.off[1]);
-      f.root.rotation.y = Math.PI * 0.2 + k * 0.9;
-      f.play(s.play);
-      g.add(f.root);
-      entry.mixers.push(f.mixer);
+    const fx = hx + 0.75, fz = hz + 0.5;
+    const f = fire();
+    f.position.set(fx, world.heightAt(fx, fz), fz);
+    g.add(f);
+    entry.fire = f;
+    const still = [
+      { female: p.id % 2 === 0, hair: [p.id % 2 === 0 ? "hair_long" : "hair_buzzed", ...(p.id % 2 ? ["hair_beard"] : [])], at: [0.32, 0.05], face: -1.6, play: "Idle_Talking_Loop" },
+      { female: true, hair: ["hair_buns"], at: [-0.28, 0.12], face: 1.6, play: "Sitting_Talking_Loop" },
+      { female: false, hair: ["hair_buzzed"], at: [0.05, -0.34], face: 0.2, play: "Fixing_Kneeling" },
+      { female: true, hair: ["hair_long"], at: [-0.55, -0.45], face: 2.4, play: "Crouch_Idle_Loop" },
+    ];
+    for (const [k, s] of still.entries()) {
+      const m = await makeFigure({ female: s.female, skin, cloth: HIDES[(p.id + k) % HIDES.length], hair: s.hair, hairTint: 0x1e1612 });
+      m.root.scale.setScalar(0.5);
+      const x = fx + s.at[0], z = fz + s.at[1];
+      m.root.position.set(x, world.heightAt(x, z), z);
+      m.root.rotation.y = s.face;
+      m.play(s.play);
+      g.add(m.root);
+      entry.mixers.push(m.mixer);
+    }
+    entry.walkers = [];
+    for (let k = 0; k < 3; k++) {
+      const m = await makeFigure({ female: k === 1, skin, cloth: HIDES[(p.id + k + 2) % HIDES.length], hair: k === 1 ? ["hair_long"] : ["hair_buzzed"], hairTint: 0x1e1612 });
+      m.root.scale.setScalar(0.5);
+      m.play("Walk_Loop");
+      g.add(m.root);
+      entry.mixers.push(m.mixer);
+      entry.walkers.push({ root: m.root, t: k * 0.33 });
     }
     g.visible = false;
     entry.figures = g;
     group.add(g);
+    plan(entry);
+  }
+
+  /** The walkers' route for the leader's last choice. A route is a list of island-local [x, z] points. */
+  function plan(entry) {
+    if (!entry.walkers) return;
+    const [hx, hz] = xz(entry.homeCell);
+    const out = entry.choice === "EXPAND" && entry.newCell != null ? xz(entry.newCell) : entry.choice === "SPLIT" && entry.childCell != null ? xz(entry.childCell) : null;
+    if (out) {
+      entry.route = [[hx + 0.4, hz + 0.3], out];
+      entry.oneWay = entry.choice === "SPLIT";
+    } else {
+      const cells = (entry.cellList ?? []).slice(0, 6).map(xz);
+      entry.route = cells.length > 1 ? [[hx, hz], ...cells.filter(([x, z]) => x !== hx || z !== hz)] : [[hx - 0.6, hz + 0.6], [hx + 0.9, hz + 0.9], [hx + 0.6, hz - 0.5], [hx - 0.5, hz - 0.4]];
+      entry.oneWay = false;
+    }
+    const pts = entry.oneWay ? entry.route : [...entry.route, ...entry.route.slice(1, -1).reverse()];
+    let len = 0;
+    entry.legs = pts.map((p0, i) => {
+      const p1 = pts[(i + 1) % pts.length];
+      const d = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      const leg = { p0, p1, from: len, d };
+      len += entry.oneWay && i === pts.length - 1 ? 0 : d;
+      return leg;
+    }).filter((l) => l.d > 0);
+    entry.routeLen = Math.max(0.5, len);
+  }
+
+  /** Move the walkers along their route: 0.25 degrees a second, on the drawn ground, facing where they go. */
+  function walk(entry, dt) {
+    if (!entry.legs?.length) return;
+    for (const w of entry.walkers) {
+      w.t = (w.t + (dt * 0.25) / entry.routeLen) % 1;
+      const at = w.t * entry.routeLen;
+      const leg = entry.legs.find((l) => at >= l.from && at < l.from + l.d) ?? entry.legs[entry.legs.length - 1];
+      const k = Math.min(1, Math.max(0, (at - leg.from) / leg.d));
+      const x = leg.p0[0] + (leg.p1[0] - leg.p0[0]) * k + (w === entry.walkers[1] ? 0.12 : 0);
+      const z = leg.p0[1] + (leg.p1[1] - leg.p0[1]) * k + (w === entry.walkers[2] ? 0.12 : 0);
+      w.root.position.set(x, world.heightAt(x, z), z);
+      w.root.rotation.y = Math.atan2(leg.p1[0] - leg.p0[0], leg.p1[1] - leg.p0[1]);
+    }
   }
 
   function select(id) {
     const e = byId.get(id);
     if (!e) return;
-    const at = e.figures ? e.figures.position.clone().add(new THREE.Vector3(0.7, world.groundY(e.figures.position.x + 0.7, e.figures.position.z + 0.45), 0.45)) : place(e.home.lat, e.home.lon);
-    world.lookAt(at, 4.2);
+    const at = e.fire ? e.fire.position.clone() : place(e.home.lat, e.home.lon);
+    world.lookAt(at, 5.5);
     onSelect?.(id);
   }
 
@@ -263,7 +340,8 @@ export function createPeople(world, { onSelect } = {}) {
         e.plate.position.copy(place(home.lat, home.lon)).add(new THREE.Vector3(0, 1.4, 0));
         group.add(e.plate);
         byId.set(p.id, e);
-        addFigures(e, p, home).catch((err) => console.error("figures", err));
+        e.homeCell = p.home;
+        addCamp(e, p, home).catch((err) => console.error("camp", err));
       }
       if (!e) continue;
       const key = p.cells.join(",");
@@ -284,6 +362,11 @@ export function createPeople(world, { onSelect } = {}) {
       const said = l?.said?.at(-1);
       e.line = said && !said.fallback ? said.line : "";
       e.choice = said?.choice ?? "HOLD";
+      e.cellList = p.cells;
+      const ev = (state.events ?? []).filter((x) => x.people === p.id);
+      e.newCell = ev.find((x) => x.kind === "expanded")?.cell ?? null;
+      e.childCell = ev.find((x) => x.kind === "split")?.cell ?? null;
+      plan(e);
       e.bubble.textContent = e.line;
       e.bubble.className = `gl-bubble ${e.choice.toLowerCase()}`;
     }
@@ -297,7 +380,11 @@ export function createPeople(world, { onSelect } = {}) {
     const far = controls.distance > 40;
     document.getElementById("plates").classList.toggle("far", far);
     for (const e of byId.values()) {
-      for (const m of e.mixers) m.update(dt);
+      if (e.figures?.visible) {
+        for (const m of e.mixers) m.update(dt);
+        walk(e, dt);
+        if (e.fire) e.fire.userData.flame.scale.set(1, 0.8 + Math.sin(t * 11 + e.id) * 0.15 + Math.sin(t * 17) * 0.08, 1);
+      }
       const near = camera.position.distanceTo(e.beacon.getWorldPosition(tmp));
       if (e.figures) e.figures.visible = e.plate.visible && near < 30;
       // The beacon guides from afar; close in it fades so the people can be seen.
