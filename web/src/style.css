@@ -129,4 +129,70 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f3dfae; col
 .gl-markets li .gl-bets { grid-area: bets; white-space: nowrap; }
 .gl-chips { right: 18px; }
 
-@media (max-width: 1300px) { .gl-dial { top: 66px; } .gl-right { top: 114px; } .gl-world { top: 114px; } }
+@media (max-width: 1500px) { .gl-dial { top: 66px; } .gl-right { top: 114px; } .gl-world { top: 114px; } }
+
+/* Markets: the chip, the corner card's button, and the full screen. */
+.gl-chips .gl-chip-markets { background: linear-gradient(135deg, #ffc93c, #ff8a3d) !important; color: var(--ink) !important; }
+.gl-chips button:nth-child(2) { background: var(--ink); color: #fff; }
+.gl-chips button:nth-child(3) { background: #fff; color: var(--ink); }
+.gl-mopen { width: 100%; margin: 6px 0 2px; border: 0; border-radius: 12px; padding: 10px; font: 800 0.88rem var(--display); background: var(--ink); color: #fff; cursor: pointer; }
+.gl-markets h3 small { font: 500 0.7rem var(--mono); color: #5b5170; }
+.gl-markets .gl-bets small, .gl-mcard .gl-bets small { font: 500 0.66rem var(--mono); opacity: 0.85; }
+.gl-link { border: 0; background: none; padding: 0; color: #5b2fd6; font: inherit; text-decoration: underline; cursor: pointer; }
+.gl-mview { position: fixed; inset: 0; z-index: 40; background: rgba(29, 20, 48, 0.32); display: grid; place-items: center; pointer-events: auto; }
+.gl-mview[hidden] { display: none; }
+.gl-mview-card { width: min(1180px, 95vw); height: min(900px, 90vh); display: flex; flex-direction: column; background: #fffdf7; border-radius: 24px; box-shadow: 0 24px 70px rgba(29, 20, 48, 0.3); border-top: 8px solid #ffc93c; padding: 18px 22px 12px; position: relative; box-sizing: border-box; }
+.gl-mview-card > header { display: flex; align-items: center; gap: 18px; padding-right: 36px; }
+.gl-mview-card > header > div:first-child { flex: 1; }
+.gl-mview-card h2 { margin: 0; font: 800 1.7rem var(--display); }
+.gl-mview-card h2 + p { margin: 2px 0 0; }
+.gl-mv-clock { text-align: right; } .gl-mv-clock b { display: block; font: 800 1.9rem var(--mono); } .gl-mv-clock small { color: #5b5170; font-size: 0.72rem; }
+.gl-mview-card .gl-x { position: absolute; top: 14px; right: 16px; }
+.gl-mv-me { margin: 8px 0 4px; } .gl-mv-me .gl-signin { max-width: 520px; } .gl-mv-me p { margin: 2px 0; }
+.gl-mv-tabs { display: flex; gap: 6px; border-bottom: 2px solid #efe6d2; margin: 6px 0 10px; }
+.gl-mv-tabs button { border: 0; background: none; padding: 9px 14px; font: 800 0.95rem var(--display); color: #5b5170; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+.gl-mv-tabs button.on { color: var(--ink); border-bottom-color: #ff8a3d; }
+.gl-mv-tabs i { font: 500 0.72rem var(--mono); font-style: normal; background: #f3eefb; border-radius: 999px; padding: 1px 7px; margin-left: 4px; }
+.gl-mv-tabs i:empty { display: none; }
+.gl-mv-tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.gl-mv-tools input { flex: 1 1 320px; border: 2px solid #e6dcc6; border-radius: 12px; padding: 10px 14px; font: 500 0.95rem var(--body); background: #fff; }
+.gl-mv-tools select { border: 2px solid #e6dcc6; border-radius: 12px; padding: 9px 10px; font: 600 0.88rem var(--body); background: #fff; }
+.gl-mv-stake { display: inline-flex; align-items: center; gap: 4px; } .gl-mv-stake small { color: #5b5170; margin-left: 4px; }
+.gl-mv-stake button { border: 2px solid #e6dcc6; background: #fff; border-radius: 10px; padding: 7px 10px; font: 600 0.8rem var(--mono); cursor: pointer; }
+.gl-mv-stake button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.gl-mv-body { flex: 1; min-height: 0; overflow: auto; padding-right: 4px; }
+.gl-mv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.gl-mcard { background: #fff; border: 2px solid #efe6d2; border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.gl-mcard header { display: flex; flex-direction: column; } .gl-mcard header small { font: 500 0.7rem var(--mono); color: #5b5170; }
+.gl-mcard .gl-who { border: 0; background: none; padding: 0; text-align: left; font: 800 1.15rem var(--display); color: var(--ink); cursor: pointer; }
+.gl-mcard .gl-who:hover { text-decoration: underline; }
+.gl-mcard-nums { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 6px; }
+.gl-mcard-nums b { display: block; font: 800 1.2rem var(--display); } .gl-mcard-nums small { font-size: 0.68rem; color: #5b5170; }
+.gl-mcard-nums i { display: block; font-style: normal; font-family: var(--mono); }
+.up { color: #138a5a; } .down { color: #c43a5c; }
+.gl-mcard-said { margin: 0; font-size: 0.8rem; line-height: 1.35; } .gl-mcard-said small { color: #8a809c; font-family: var(--mono); font-size: 0.64rem; }
+.gl-mcard-temp { margin: 0; font-size: 0.74rem; font-style: italic; color: #5b5170; }
+.gl-chose { font: 800 0.62rem var(--mono); border-radius: 6px; padding: 1px 5px; background: #ffe9a8; }
+.gl-chose.expand { background: #c9f2dc; } .gl-chose.split { background: #ffd6e2; }
+.gl-potbar { display: flex; height: 22px; border-radius: 8px; overflow: hidden; font: 600 0.66rem var(--mono); }
+.gl-potbar span { display: flex; align-items: center; padding: 0 6px; white-space: nowrap; min-width: 0; overflow: hidden; }
+.gl-potbar .yes { background: #c9f2dc; color: #0d6b45; } .gl-potbar .no { background: #ffd6e2; color: #9b2747; justify-content: flex-end; }
+.gl-mcard .gl-bets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: auto; }
+.gl-mcard .gl-bets button { border: 0; border-radius: 12px; padding: 11px 8px; font: 800 1rem var(--display); cursor: pointer; }
+.gl-mcard .gl-bets button[data-side="YES"] { background: #2fc486; color: #fff; } .gl-mcard .gl-bets button[data-side="NO"] { background: #ee5b80; color: #fff; }
+.gl-mine { margin: 0; font: 600 0.74rem var(--mono); color: #5b2fd6; }
+.gl-mv-sum { margin: 0 0 8px; }
+.gl-mv-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.gl-mv-table th { text-align: left; font: 800 0.74rem var(--display); color: #5b5170; padding: 6px 8px; border-bottom: 2px solid #efe6d2; position: sticky; top: 0; background: #fffdf7; }
+.gl-mv-table td { padding: 8px; border-bottom: 1px solid #f1eadb; vertical-align: middle; }
+.gl-mv-table .gl-who { border: 0; background: none; padding: 0; font: 800 0.92rem var(--display); color: var(--ink); cursor: pointer; text-decoration: underline; }
+.gl-res { font: 600 0.74rem var(--mono); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+.gl-res.won { background: #c9f2dc; color: #0d6b45; } .gl-res.lost { background: #ffd6e2; color: #9b2747; } .gl-res.refund, .gl-res.wait { background: #f3eefb; color: #5b5170; }
+.gl-mv-foot { margin: 8px 0 0; font-size: 0.72rem; }
+.gl-dossier .gl-bets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gl-dossier .gl-bets button { border: 0; border-radius: 10px; padding: 9px; font: 800 0.9rem var(--display); color: #fff; cursor: pointer; }
+.gl-dossier .gl-bets button[data-side="YES"] { background: #2fc486; } .gl-dossier .gl-bets button[data-side="NO"] { background: #ee5b80; }
+@media (max-width: 700px) { .gl-mv-table th:nth-child(4), .gl-mv-table td:nth-child(4), .gl-mv-table th:nth-child(5), .gl-mv-table td:nth-child(5) { display: none; } }
+.gl-dmarket:not(:empty) { background: #fff8e1; border-radius: 14px; padding: 4px 12px 10px; margin: 8px 0; }
+.gl-dmarket h3 { margin: 6px 0 2px; }
+.gl-dmarket p { margin: 2px 0 8px; font-size: 0.84rem; }

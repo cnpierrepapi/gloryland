@@ -1,6 +1,6 @@
 // GLORYLAND page shell: the floating world, the peoples, the HUD, and the market plug-in's panel.
 import { startWorld } from "./world.js";
-import { createPeople } from "./people.js";
+import { createPeople, SITE_LABEL } from "./people.js";
 import { createHud } from "./hud.js";
 import { createGuide } from "./guide.js";
 import { createMarkets } from "../../plugins/market/ui/panel.js";
@@ -29,7 +29,7 @@ async function fetchWorld() {
 let data = null;
 const people = createPeople(world, { onSelect: (id) => window.dispatchEvent(new CustomEvent("gl:select", { detail: id })) });
 const hud = createHud(hudEl);
-const markets = createMarkets(hudEl, { getWorld: () => data, select: (id) => people.select(id) });
+const markets = createMarkets(hudEl, { getWorld: () => data, select: (id) => people.select(id), siteLabel: SITE_LABEL });
 const guide = createGuide(hudEl, { select: (id) => people.select(id) });
 // The dossier and the markets share one right-hand column, so they can never overlap.
 const right = document.createElement("div");

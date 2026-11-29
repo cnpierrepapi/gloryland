@@ -159,11 +159,27 @@ export class Wallets {
     if (!id) return json(res, 401, { error: "sign in first" }), true;
     const me = this.keyOf(id);
     if (route === "GET /api/market/me") {
-      const recent = this.markets(stateDir).slice(-64);
-      const infos = await rpc(() => this.conn.getMultipleAccountsInfo(recent.map((m) => stakeAddress(this.program, new PublicKey(m.address), me.publicKey))));
-      const stakes = recent.flatMap((m, i) => {
-        const d = infos[i]?.data;
-        return d ? [{ market: m.address, people: m.people, update: m.update, yes: Number(d.readBigUInt64LE(69)) / 1e9, no: Number(d.readBigUInt64LE(77)) / 1e9, claimed: d[85] === 1 }] : [];
+      // Every bet in the last ten updates' markets, each with its market's pots and outcome, so the page can show
+      // open bets and a history (won, lost, refunded, and what came back). Read in chunks of 100 accounts.
+      const all = this.markets(stateDir);
+      const top = Math.max(0, ...all.map((m) => m.update));
+      const recent = all.filter((m) => m.update > top - 10);
+      const many = async (keys: PublicKey[]) => {
+        const out = [];
+        for (let i = 0; i < keys.length; i += 100) out.push(...(await rpc(() => this.conn.getMultipleAccountsInfo(keys.slice(i, i + 100)))));
+        return out;
+      };
+      const st = await many(recent.map((m) => stakeAddress(this.program, new PublicKey(m.address), me.publicKey)));
+      const mine = recent.flatMap((m, i) => (st[i] ? [{ m, d: st[i]!.data }] : []));
+      const mk = await many(mine.map(({ m }) => new PublicKey(m.address)));
+      const stakes = mine.map(({ m, d }, i) => {
+        const yes = Number(d.readBigUInt64LE(69)) / 1e9, no = Number(d.readBigUInt64LE(77)) / 1e9;
+        const md = mk[i]?.data;
+        const Y = md ? Number(md.readBigUInt64LE(105)) / 1e9 : 0, N = md ? Number(md.readBigUInt64LE(113)) / 1e9 : 0;
+        const outcome = md ? OUTCOMES[md[121]] : "open";
+        // Pari-mutuel, no fee: the winning side shares the whole pot in proportion to stake; a refund returns stakes.
+        const payout = outcome === "yes" ? (Y > 0 ? (yes * (Y + N)) / Y : 0) : outcome === "no" ? (N > 0 ? (no * (Y + N)) / N : 0) : outcome === "refund" ? yes + no : null;
+        return { market: m.address, people: m.people, update: m.update, line: m.line, closeUnix: m.closeUnix, yes, no, potYes: Y, potNo: N, outcome, payout, claimed: d[85] === 1 };
       });
       return json(res, 200, { address: me.publicKey.toBase58(), sol: (await this.conn.getBalance(me.publicKey)) / 1e9, stakes }), true;
     }
