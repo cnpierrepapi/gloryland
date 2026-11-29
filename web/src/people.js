@@ -209,65 +209,134 @@ export function createPeople(world, { onSelect } = {}) {
     return l?.name ? from : `${from} · leader named next update`;
   }
 
-  /** A small fire: crossed logs and a flickering flame (colour above 1, so it blooms). */
-  function fire() {
-    const g = new THREE.Group();
-    const log = new THREE.MeshLambertMaterial({ color: 0x5a3a22, flatShading: true });
-    for (const a of [0, 1.1, 2.2]) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.34, 5), log);
-      m.rotation.set(Math.PI / 2, 0, a);
-      m.position.y = 0.03;
-      g.add(m);
-    }
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.26, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.1, 0.25) }));
-    flame.position.y = 0.16;
-    g.add(flame);
-    g.userData.flame = flame;
-    return g;
-  }
-
   // Island-local x, z of a law cell's centre.
   const xz = (cell) => { const { lat, lon } = cellLatLon(cell); const v = world.toWorld(lat, lon); return [v.x, v.z]; };
 
-  /** The camp: by the fire the leader talks to one who sits, one knaps tools, one gathers; three walk where the
-   *  leader's last choice sends them (EXPAND: out to the new land and back; SPLIT: off to the new people's home;
-   *  HOLD: foraging across their own land). */
+  // Small seeded numbers per people, so a camp looks the same on every visit.
+  const seededRnd = (seed) => { let x = seed * 9301 + 49297; return () => ((x = (x * 9301 + 49297) % 233280) / 233280); };
+  const S = 0.22; // a person is about 0.4 units tall (half a degree is one cell)
+
+  /** Trees, bushes and rocks round a camp, chosen by the land's real colour (Blue Marble): forest where it is
+   *  green, open savanna (flat-topped trees, shrubs) where it is dry, rocks everywhere. Instanced: cheap to draw. */
+  function vegetation(cx, cz, seed) {
+    const r = seededRnd(seed);
+    const g = new THREE.Group();
+    const trunk = new THREE.MeshLambertMaterial({ color: 0x5b4030, flatShading: true });
+    const leafDark = new THREE.MeshLambertMaterial({ color: 0x2f6b2a, flatShading: true });
+    const leafDry = new THREE.MeshLambertMaterial({ color: 0x6f7d34, flatShading: true });
+    const shrubM = new THREE.MeshLambertMaterial({ color: 0x5d7a35, flatShading: true });
+    const rockM = new THREE.MeshLambertMaterial({ color: 0x8c8274, flatShading: true });
+    const kinds = {
+      trunk: new THREE.CylinderGeometry(0.025, 0.04, 0.5, 5).translate(0, 0.25, 0),
+      crown: new THREE.IcosahedronGeometry(0.26, 0).translate(0, 0.62, 0),
+      flat: new THREE.CylinderGeometry(0.34, 0.2, 0.1, 7).translate(0, 0.52, 0),
+      shrub: new THREE.IcosahedronGeometry(0.11, 0).translate(0, 0.07, 0),
+      rock: new THREE.DodecahedronGeometry(0.07, 0),
+    };
+    const lists = { forest: [], savanna: [], shrub: [], rock: [] };
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
+    for (let i = 0; i < 190; i++) {
+      // A clearing round the camp (no tree within 1.2 units), then the land's own cover out to ~4.4 units.
+      const ang = r() * Math.PI * 2, rad = 1.2 + Math.sqrt(r()) * 3.2;
+      const x = cx + Math.cos(ang) * rad, z = cz + Math.sin(ang) * rad;
+      const y = world.heightAt(x, z);
+      if (y < 0.05) continue; // no trees in the sea
+      const lat = -z + 18, lon = x + 65;
+      const tr = Math.round((lat - terrain.lat0) * 2 - 0.5), tc = Math.round((lon - terrain.lon0) * 2 - 0.5);
+      const k = (tr * terrain.cols + tc) * 3;
+      const [R, G, B] = [terrain.rgb[k], terrain.rgb[k + 1], terrain.rgb[k + 2]];
+      const green = G / Math.max(1, R + G + B), bright = (R + G + B) / 3;
+      const kind = green > 0.4 && bright < 120 ? (r() < 0.8 ? "forest" : "shrub") : bright > 170 ? (r() < 0.85 ? "rock" : "shrub") : r() < 0.35 ? "savanna" : r() < 0.75 ? "shrub" : "rock";
+      const s = kind === "forest" || kind === "savanna" ? 0.5 + r() * 0.35 : 0.7 + r() * 0.6;
+      lists[kind].push(m.compose(pos.set(x, y, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.28), sc.set(s, s * (0.8 + r() * 0.5), s)).clone());
+    }
+    const inst = (geo, mat, mats) => {
+      if (!mats.length) return;
+      const im = new THREE.InstancedMesh(geo, mat, mats.length);
+      mats.forEach((mm, i) => im.setMatrixAt(i, mm));
+      im.castShadow = true;
+      g.add(im);
+    };
+    inst(kinds.trunk, trunk, [...lists.forest, ...lists.savanna]);
+    inst(kinds.crown, leafDark, lists.forest);
+    inst(kinds.flat, leafDry, lists.savanna);
+    inst(kinds.shrub, shrubM, lists.shrub);
+    inst(kinds.rock, rockM, lists.rock);
+    return g;
+  }
+
+  /** A shelter of leaning branches with a hide drying beside it (no fire: skills, fire among them, are not modelled
+   *  yet, so no people is shown with fire until the skills law says they have it). */
+  function shelter() {
+    const g = new THREE.Group();
+    const wood = new THREE.MeshLambertMaterial({ color: 0x6b4c34, flatShading: true });
+    for (let i = 0; i < 7; i++) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.42, 4), wood);
+      const a = (i / 7) * Math.PI * 1.3 - 0.6;
+      pole.position.set(Math.cos(a) * 0.12, 0.17, Math.sin(a) * 0.12);
+      pole.rotation.set(Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55);
+      g.add(pole);
+    }
+    const hide = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.11), new THREE.MeshLambertMaterial({ color: 0xa47a52, side: THREE.DoubleSide }));
+    hide.position.set(0.26, 0.12, 0.05);
+    g.add(hide);
+    return g;
+  }
+
+  /** The camp, built the first time the camera comes near. People spread over the land round home, each doing
+   *  something: the leader talks, two sit and talk by the shelter, one knaps stone at a rock, two gather, one drags
+   *  a load, two hunters run a wide loop, three carry where the leader's last choice sent them (EXPAND: to the new
+   *  land and back; SPLIT: off to the new people's home; HOLD: foraging across their own land). */
   async function addCamp(entry, p, home) {
     const { lat, lon } = home;
     const skin = skinFor(lat, lon, p.id);
     const [hx, hz] = xz(p.home);
     const g = new THREE.Group();
-    const fx = hx + 0.75, fz = hz + 0.5;
-    const f = fire();
-    f.position.set(fx, world.heightAt(fx, fz), fz);
-    g.add(f);
-    entry.fire = f;
-    const still = [
-      { female: p.id % 2 === 0, hair: [p.id % 2 === 0 ? "hair_long" : "hair_buzzed", ...(p.id % 2 ? ["hair_beard"] : [])], at: [0.32, 0.05], face: -1.6, play: "Idle_Talking_Loop" },
-      { female: true, hair: ["hair_buns"], at: [-0.28, 0.12], face: 1.6, play: "Sitting_Talking_Loop" },
-      { female: false, hair: ["hair_buzzed"], at: [0.05, -0.34], face: 0.2, play: "Fixing_Kneeling" },
-      { female: true, hair: ["hair_long"], at: [-0.55, -0.45], face: 2.4, play: "Crouch_Idle_Loop" },
+    const cx = hx + 0.6, cz = hz + 0.4;
+    entry.center = new THREE.Vector3(cx, world.heightAt(cx, cz), cz);
+    g.add(vegetation(cx, cz, p.id + 1));
+    const sh = shelter();
+    sh.position.copy(entry.center);
+    g.add(sh);
+    const jobs = [
+      { at: [0.25, 0.1], face: -1.4, play: "Idle_Talking_Loop", female: p.id % 2 === 0 },
+      { at: [-0.18, 0.2], face: 1.2, play: "Sitting_Talking_Loop", female: true },
+      { at: [0.05, 0.32], face: 2.8, play: "Sitting_Idle_Loop", female: false },
+      { at: [0.9, -0.55], face: 0.5, play: "Fixing_Kneeling", female: false },
+      { at: [-1.1, 0.7], face: 2.0, play: "Crouch_Idle_Loop", female: true },
+      { at: [-0.7, 1.25], face: -2.2, play: "PickUp_Table", female: true },
+      { at: [1.2, 0.95], face: 3.6, play: "Push_Loop", female: false },
+      { at: [-0.4, -0.9], face: 0.9, play: "Interact", female: true },
     ];
-    for (const [k, s] of still.entries()) {
-      const m = await makeFigure({ female: s.female, skin, cloth: HIDES[(p.id + k) % HIDES.length], hair: s.hair, hairTint: 0x1e1612 });
-      m.root.scale.setScalar(0.5);
-      const x = fx + s.at[0], z = fz + s.at[1];
-      m.root.position.set(x, world.heightAt(x, z), z);
-      m.root.rotation.y = s.face;
-      m.play(s.play);
-      g.add(m.root);
-      entry.mixers.push(m.mixer);
+    for (const [k, j] of jobs.entries()) {
+      const hair = j.female ? (k % 2 ? ["hair_buns"] : ["hair_long"]) : k % 2 ? ["hair_buzzed", "hair_beard"] : ["hair_buzzed"];
+      const f = await makeFigure({ female: j.female, skin, cloth: HIDES[(p.id + k) % HIDES.length], hair, hairTint: 0x1e1612 });
+      f.root.scale.setScalar(S);
+      const x = cx + j.at[0], z = cz + j.at[1];
+      f.root.position.set(x, world.heightAt(x, z), z);
+      f.root.rotation.y = j.face;
+      f.play(j.play);
+      g.add(f.root);
+      entry.mixers.push(f.mixer);
     }
     entry.walkers = [];
     for (let k = 0; k < 3; k++) {
-      const m = await makeFigure({ female: k === 1, skin, cloth: HIDES[(p.id + k + 2) % HIDES.length], hair: k === 1 ? ["hair_long"] : ["hair_buzzed"], hairTint: 0x1e1612 });
-      m.root.scale.setScalar(0.5);
-      m.play("Walk_Loop");
-      g.add(m.root);
-      entry.mixers.push(m.mixer);
-      entry.walkers.push({ root: m.root, t: k * 0.33 });
+      const f = await makeFigure({ female: k === 1, skin, cloth: HIDES[(p.id + k + 2) % HIDES.length], hair: k === 1 ? ["hair_long"] : ["hair_buzzed"], hairTint: 0x1e1612 });
+      f.root.scale.setScalar(S);
+      f.play("Walk_Loop");
+      g.add(f.root);
+      entry.mixers.push(f.mixer);
+      entry.walkers.push({ root: f.root, t: k * 0.33 });
     }
-    g.visible = false;
+    entry.hunters = [];
+    for (let k = 0; k < 2; k++) {
+      const f = await makeFigure({ female: false, skin, cloth: HIDES[(p.id + k + 4) % HIDES.length], hair: ["hair_buzzed"], hairTint: 0x1e1612 });
+      f.root.scale.setScalar(S);
+      f.play("Jog_Fwd_Loop");
+      g.add(f.root);
+      entry.mixers.push(f.mixer);
+      entry.hunters.push({ root: f.root, a: k * 0.25 });
+    }
     entry.figures = g;
     group.add(g);
     plan(entry);
@@ -306,8 +375,8 @@ export function createPeople(world, { onSelect } = {}) {
       const at = w.t * entry.routeLen;
       const leg = entry.legs.find((l) => at >= l.from && at < l.from + l.d) ?? entry.legs[entry.legs.length - 1];
       const k = Math.min(1, Math.max(0, (at - leg.from) / leg.d));
-      const x = leg.p0[0] + (leg.p1[0] - leg.p0[0]) * k + (w === entry.walkers[1] ? 0.12 : 0);
-      const z = leg.p0[1] + (leg.p1[1] - leg.p0[1]) * k + (w === entry.walkers[2] ? 0.12 : 0);
+      const x = leg.p0[0] + (leg.p1[0] - leg.p0[0]) * k + (w === entry.walkers[1] ? 0.07 : 0);
+      const z = leg.p0[1] + (leg.p1[1] - leg.p0[1]) * k + (w === entry.walkers[2] ? 0.07 : 0);
       w.root.position.set(x, world.heightAt(x, z), z);
       w.root.rotation.y = Math.atan2(leg.p1[0] - leg.p0[0], leg.p1[1] - leg.p0[1]);
     }
@@ -316,8 +385,8 @@ export function createPeople(world, { onSelect } = {}) {
   function select(id) {
     const e = byId.get(id);
     if (!e) return;
-    const at = e.fire ? e.fire.position.clone() : place(e.home.lat, e.home.lon);
-    world.lookAt(at, 5.5);
+    const at = e.center ? e.center.clone() : place(e.home.lat + 0.4, e.home.lon + 0.6);
+    world.lookAt(at, 4.5);
     onSelect?.(id);
   }
 
@@ -341,7 +410,7 @@ export function createPeople(world, { onSelect } = {}) {
         group.add(e.plate);
         byId.set(p.id, e);
         e.homeCell = p.home;
-        addCamp(e, p, home).catch((err) => console.error("camp", err));
+        e.pending = { p, home }; // the camp is built when the camera first comes near
       }
       if (!e) continue;
       const key = p.cells.join(",");
@@ -382,12 +451,24 @@ export function createPeople(world, { onSelect } = {}) {
     const far = controls.distance > 40;
     document.getElementById("plates").classList.toggle("far", far);
     for (const e of byId.values()) {
+      const near = camera.position.distanceTo(e.beacon.getWorldPosition(tmp));
+      if (e.pending && near < 40) {
+        const { p, home } = e.pending;
+        e.pending = null;
+        addCamp(e, p, home).catch((err) => console.error("camp", err));
+      }
       if (e.figures?.visible) {
         for (const m of e.mixers) m.update(dt);
         walk(e, dt);
-        if (e.fire) e.fire.userData.flame.scale.set(1, 0.8 + Math.sin(t * 11 + e.id) * 0.15 + Math.sin(t * 17) * 0.08, 1);
+        for (const h of e.hunters ?? []) {
+          // A wide loop out into the land and back round, at a run.
+          h.a = (h.a + dt * 0.05) % 1;
+          const ang = h.a * Math.PI * 2;
+          const x = e.center.x + Math.cos(ang) * 2.3, z = e.center.z + Math.sin(ang) * 1.6;
+          h.root.position.set(x, world.heightAt(x, z), z);
+          h.root.rotation.y = Math.atan2(-Math.sin(ang) * 2.3, Math.cos(ang) * 1.6);
+        }
       }
-      const near = camera.position.distanceTo(e.beacon.getWorldPosition(tmp));
       if (e.figures) e.figures.visible = e.plate.visible && near < 30;
       // The beacon guides from afar; close in it fades so the people can be seen.
       e.beacon.children[0].material.uniforms && (e.beacon.children[0].material.uniforms.uFade.value = THREE.MathUtils.smoothstep(near, 4, 14));
