@@ -25,6 +25,8 @@ import type { WorldState } from "./engine.ts";
 
 export const CONFIG_LEN = 384;
 export const FEED_LEN = 3816;
+/** Lamports the supplier never spends on new feeds: update fees plus the market plug-in's float (GLORY_FEED_RESERVE_SOL). */
+export const FEED_RESERVE = Math.round(Number(process.env.GLORY_FEED_RESERVE_SOL ?? 0.35) * 1e9);
 export const FEED_LATEST = 89;
 export const CONFIG_UPDATE = 101;
 const FEED_RING_HEAD = 98;
@@ -224,6 +226,38 @@ export class SolanaChain implements Chain {
     await this.send(`create_feed ${people}`, [await this.createIx(feedSeed(w, people), FEED_LEN), ix]);
   }
 
+  /**
+   * Feeds for newborn peoples, within what the supplier can afford (29 Nov: devnet SOL is finite). A feed locks
+   * FEED_LEN of rent for the people's whole life, so the supplier keeps a reserve (update fees and the market
+   * plug-in's float) and births that don't fit wait in pending_feeds.json. They get their feed later, oldest
+   * first, made from their birth numbers, so the index on chain still matches the engine's. A waiting people that
+   * splits again before then has moved bases and stays off chain; a people with no feed is simply not posted.
+   */
+  private async birthFeeds(s: StepState, splits: NonNullable<StepState["splits"]>) {
+    const f = join(this.dir, "pending_feeds.json");
+    type Birth = { people: number; parts: PartsJson; year: number };
+    let pending: Birth[] = existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as Birth[]) : [];
+    const resplit = new Set(splits.map((sp) => sp.people));
+    const gone = pending.filter((b) => resplit.has(b.people));
+    if (gone.length) console.log(`off chain for good (split again before their feed): people ${gone.map((b) => b.people).join(", ")}`);
+    const alive = new Set(s.peoples.filter((p) => p.status === "alive").map((p) => p.id));
+    pending = pending.filter((b) => !resplit.has(b.people) && alive.has(b.people));
+    const queue: Birth[] = [...pending, ...splits.map((sp) => ({ people: sp.new_people, parts: sp.new, year: s.year - this.years }))];
+    if (!queue.length) return writeFileSync(f, "[]");
+    const have = await this.feedInfos(queue.map((b) => b.people));
+    const rent = await rpc(() => this.conn.getMinimumBalanceForRentExemption(FEED_LEN));
+    let balance = await rpc(() => this.conn.getBalance(this.supplier.publicKey));
+    const wait: Birth[] = [];
+    for (const b of queue) {
+      if (have.get(b.people) != null) continue;
+      if (balance - rent < FEED_RESERVE) { wait.push(b); continue; }
+      await this.createFeed(b.people, b.parts, b.year);
+      balance -= rent + 10_000;
+    }
+    writeFileSync(f, JSON.stringify(wait));
+    if (wait.length) console.log(`feeds waiting for SOL: ${wait.length} (people ${wait.map((b) => b.people).join(", ")}); supplier ${(balance / 1e9).toFixed(3)} SOL`);
+  }
+
   /** Once per world: the config account and the start peoples' feeds, from the state before update 1. */
   async prepare(s: StepState) {
     writeFileSync(join(this.dir, "world_id.txt"), s.world_id);
@@ -289,8 +323,7 @@ export class SolanaChain implements Chain {
     const w = this.world();
     const cfg = await this.address(configSeed(w));
     const splits = s.splits ?? [];
-    const born = await this.feedInfos(splits.map((sp) => sp.new_people));
-    for (const sp of splits) if (born.get(sp.new_people) == null) await this.createFeed(sp.new_people, sp.new, s.year - this.years);
+    await this.birthFeeds(s, splits);
     const infos = await this.feedInfos(s.peoples.map((p) => p.id));
     const entries: Entry[] = [];
     for (const p of s.peoples) {

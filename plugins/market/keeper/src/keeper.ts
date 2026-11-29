@@ -16,6 +16,8 @@ import { Wallets } from "./wallets.ts";
 export const MARKET_PROGRAM = "GF8Ssu8fGsnq1j6ohqs5dvBZrkV3AVe7pPKfErEBRbMB";
 export const FEED_PROGRAM = "5EcvJji8Wr5beUCdv2MKCu5VFKe8G12SCfn9JY78RBwC";
 export const MARKET_LEN = 170;
+/** Lamports the keeper never spends on new markets (fees for settling, claiming and closing). */
+export const KEEPER_RESERVE = Math.round(Number(process.env.MARKET_RESERVE_SOL ?? 0.03) * 1e9);
 const ONE = 10n ** 12n;
 const CENT = 10n ** 10n; // 0.01 at 10^12
 
@@ -140,8 +142,20 @@ export class Keeper {
     const rent = await rpc(() => this.conn.getMinimumBalanceForRentExemption(MARKET_LEN));
     const opens: TransactionInstruction[][] = [];
     const fresh: Market[] = [];
-    for (const p of x.state.peoples.filter((q) => q.status === "alive")) {
-      if (markets.some((m) => m.people === p.id && m.update === next)) continue;
+    // Only peoples with a feed on chain can be settled, and only as many markets as the supplier can afford above
+    // its reserve (29 Nov: devnet SOL is finite; the runner may hold newborn feeds back when it is short).
+    const alive = x.state.peoples.filter((q) => q.status === "alive" && !markets.some((m) => m.people === q.id && m.update === next));
+    const feedKeys = await Promise.all(alive.map((q) => PublicKey.createWithSeed(this.supplier.publicKey, feedSeed(this.tag, w, q.id), this.feedProgram)));
+    const onChain = new Set<number>();
+    for (let i = 0; i < feedKeys.length; i += 100) {
+      const infos = await rpc(() => this.conn.getMultipleAccountsInfo(feedKeys.slice(i, i + 100)));
+      infos.forEach((a, k) => { if (a) onChain.add(alive[i + k].id); });
+    }
+    const balance = await rpc(() => this.conn.getBalance(this.supplier.publicKey));
+    const afford = Math.max(0, Math.floor((balance - KEEPER_RESERVE) / (rent + 10_000)));
+    const chosen = alive.filter((q) => onChain.has(q.id)).slice(0, afford);
+    if (chosen.length < alive.length) console.log(`markets for u${next}: ${chosen.length} of ${alive.length} (${alive.length - onChain.size} without a feed yet, supplier ${(balance / 1e9).toFixed(3)} SOL)`);
+    for (const p of chosen) {
       const seed = marketSeed(this.tag, w, p.id, next);
       const address = await PublicKey.createWithSeed(this.supplier.publicKey, seed, this.program);
       const feed = await PublicKey.createWithSeed(this.supplier.publicKey, feedSeed(this.tag, w, p.id), this.feedProgram);
