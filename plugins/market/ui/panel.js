@@ -125,7 +125,6 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
 
   function renderMe() {
     const signin = `<form class="gl-signin"><input type="email" required placeholder="email (demo sign-in)" aria-label="email" /><button>Sign in</button></form>
-      <p class="gl-muted">Demo: no email is sent. You get a wallet with a little devnet SOL to bet with.</p>
       ${phantom() ? `<button class="gl-phantom">Connect Phantom</button>` : `<a class="gl-phantom" href="https://phantom.com/download" target="_blank" rel="noopener">Get Phantom to bet from your own wallet ↗</a>`}
       <p class="gl-muted">Your own wallet: set Phantom to devnet (Settings → Developer settings → Testnet mode, Solana Devnet).</p>`;
     const open = me ? me.stakes.filter((s) => s.outcome === "open") : [];

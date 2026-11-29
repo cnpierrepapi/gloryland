@@ -8,5 +8,5 @@ const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 export default defineConfig({
   server: { fs: { allow: [".."] } },
   resolve: { alias: { "@solana/web3.js": here("./node_modules/@solana/web3.js"), buffer: here("./node_modules/buffer") } },
-  build: { rollupOptions: { input: { main: "index.html", judges: "judges.html" } } },
+  build: { rollupOptions: { input: { landing: "index.html", main: "world.html", judges: "judges.html" } } },
 });

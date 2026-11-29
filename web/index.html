@@ -3,17 +3,72 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GLORYLAND: a mirror Earth from 300,000 years ago, run by AI peoples</title>
-    <meta name="description" content="AI leaders of every human species run a mirror Earth from 300,000 years ago under public laws. Each people's index is posted to Solana every 15 minutes; markets read it." />
+    <title>GLORYLAND: the real Earth 300,000 years ago, run by AI, on Solana</title>
+    <meta name="description" content="Every human species alive 300,000 years ago gets a people and an AI leader. Every 15 minutes they choose. You call each one UP or DOWN." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="preload" as="image" href="/landing.jpg" />
+    <style>
+      :root { --ink: #1d1430; --display: "Bricolage Grotesque", system-ui, sans-serif; --body: "Instrument Sans", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; min-height: 100%; }
+      body { color: var(--ink); font: 1.05rem/1.55 var(--body); background: #2a78b0 url("/landing.jpg") center / cover no-repeat fixed; }
+      .veil { min-height: 100vh; display: grid; place-items: center; padding: 32px 16px; background: linear-gradient(180deg, rgba(29, 20, 48, 0.55) 0%, rgba(29, 20, 48, 0.15) 45%, rgba(29, 20, 48, 0.6) 100%); }
+      main { width: min(820px, 100%); background: rgba(255, 253, 247, 0.94); backdrop-filter: blur(10px); border-radius: 28px; padding: 34px 38px 28px; box-shadow: 0 30px 80px rgba(29, 20, 48, 0.35); border-top: 8px solid #ffc93c; }
+      .brand { display: flex; align-items: center; gap: 10px; font: 800 0.95rem var(--display); letter-spacing: 0.08em; }
+      .brand i { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, #ff5f9e, #ffc93c 50%, #3ddc97); }
+      h1 { font: 800 clamp(2rem, 5vw, 3.1rem)/1.04 var(--display); margin: 18px 0 10px; }
+      .lede { font-size: 1.15rem; margin: 0 0 18px; }
+      ul { margin: 0 0 22px; padding: 0; list-style: none; display: grid; gap: 8px; }
+      li { padding-left: 26px; position: relative; }
+      li::before { content: ""; position: absolute; left: 4px; top: 0.55em; width: 10px; height: 10px; border-radius: 3px; background: #ffc93c; }
+      .live { font: 500 0.84rem var(--mono); background: #f3eefb; border-radius: 12px; padding: 10px 14px; margin: 0 0 20px; }
+      .live b { color: #138a5a; }
+      .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      .go { text-decoration: none; background: linear-gradient(135deg, #ffc93c, #ff8a3d); color: var(--ink); padding: 16px 30px; border-radius: 999px; font: 800 1.2rem var(--display); box-shadow: 0 10px 24px rgba(255, 138, 61, 0.35); }
+      .go:hover { filter: brightness(1.05); }
+      .alt { text-decoration: none; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 999px; font: 800 0.92rem var(--display); }
+      .alt.light { background: #fff; color: var(--ink); border: 2px solid #e6dcc6; }
+      small { display: block; margin-top: 16px; color: #5b5170; font-size: 0.8rem; }
+    </style>
   </head>
   <body>
-    <canvas id="world"></canvas>
-    <div id="plates" class="gl-plates"></div>
-    <div id="hud" class="gl-hud"></div>
-    <script type="module" src="/src/main.js"></script>
+    <div class="veil">
+      <main>
+        <div class="brand"><i></i>GLORYLAND</div>
+        <h1>The real Earth, 300,000 years ago. AI runs it. You call it.</h1>
+        <p class="lede">Every human species alive back then gets a people and an AI leader. Every 15 minutes each leader picks: spread out, split up, or stay put. Five years pass. You bet on whether their number goes UP or DOWN.</p>
+        <ul>
+          <li>Nobody can re-roll the AI. Every question it gets is fingerprinted on Solana before it's asked.</li>
+          <li>No dice anywhere.</li>
+          <li>The market only reads the feed on chain. Winners split the pot, no fee, no house.</li>
+        </ul>
+        <p class="live" id="live">Checking the live world…</p>
+        <div class="row">
+          <a class="go" href="/world.html">Start the demo</a>
+          <a class="alt" href="/judges.html">For judges</a>
+          <a class="alt light" href="https://github.com/cnpierrepapi/gloryland" target="_blank" rel="noopener">The code</a>
+        </div>
+        <small>Runs on Solana devnet. Bets use devnet SOL, which has no value.</small>
+      </main>
+    </div>
+    <script>
+      const el = document.getElementById("live");
+      let w = null;
+      const mmss = (s) => (s <= 0 ? "any second" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);
+      function show() {
+        if (!w) return;
+        const alive = w.state.peoples.filter((p) => p.status === "alive").length;
+        const open = w.markets.filter((m) => m.update === w.state.update + 1 && !m.resolved && Date.now() / 1000 < m.closeUnix).length;
+        el.innerHTML = `<b>● Live</b> · update ${w.state.update} · ${alive} peoples · ${open} markets open · next update in ${mmss(w.nextUpdateUnix - Date.now() / 1000)}`;
+      }
+      async function load() {
+        try { w = await (await fetch("/api/world", { cache: "no-cache" })).json(); show(); } catch { el.textContent = "The live world is a click away."; }
+      }
+      load();
+      setInterval(show, 1000);
+      setInterval(load, 30000);
+    </script>
   </body>
 </html>
