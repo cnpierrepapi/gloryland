@@ -114,3 +114,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f3dfae; col
 .gl-bar .expand { background: #b8f5e8; }
 .gl-bar .split { background: #ffd0e6; }
 .gl-bar .hold { background: #ffe9a8; }
+
+/* The right-hand column: dossier on top, markets below; each scrolls inside its own space. */
+.gl-right { position: absolute; right: 18px; top: 74px; bottom: 40px; width: min(380px, calc(100vw - 36px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.gl-right > * { pointer-events: auto; }
+.gl-right .gl-dossier, .gl-right .gl-markets { position: static; width: auto; right: auto; top: auto; bottom: auto; }
+.gl-right .gl-dossier { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; }
+.gl-right .gl-markets { flex: 0 1 auto; min-height: 120px; max-height: 42%; overflow: auto; }
+.gl-right .gl-dossier[hidden] + .gl-markets { max-height: 70%; margin-top: auto; }
+.gl-markets li { grid-template-columns: minmax(70px, 1fr) auto auto; grid-template-areas: "who line bets" "who pots bets"; row-gap: 0; }
+.gl-markets li .gl-who { grid-area: who; }
+.gl-markets li .gl-line { grid-area: line; white-space: nowrap; }
+.gl-markets li .gl-pots { grid-area: pots; white-space: nowrap; }
+.gl-markets li .gl-bets { grid-area: bets; white-space: nowrap; }
+.gl-chips { right: 18px; }
+
+@media (max-width: 1300px) { .gl-dial { top: 66px; } .gl-right { top: 114px; } .gl-world { top: 114px; } }

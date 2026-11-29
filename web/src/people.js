@@ -212,19 +212,24 @@ export function createPeople(world, { onSelect } = {}) {
   // Island-local x, z of a law cell's centre.
   const xz = (cell) => { const { lat, lon } = cellLatLon(cell); const v = world.toWorld(lat, lon); return [v.x, v.z]; };
 
+  // Tree materials shared by every camp: they turn see-through as the camera comes close, so trees never hide people.
+  const TREE = {
+    trunk: new THREE.MeshLambertMaterial({ color: 0x5b4030, flatShading: true, transparent: true }),
+    leafDark: new THREE.MeshLambertMaterial({ color: 0x2f6b2a, flatShading: true, transparent: true }),
+    leafDry: new THREE.MeshLambertMaterial({ color: 0x6f7d34, flatShading: true, transparent: true }),
+    shrubM: new THREE.MeshLambertMaterial({ color: 0x5d7a35, flatShading: true, transparent: true }),
+  };
+
   // Small seeded numbers per people, so a camp looks the same on every visit.
   const seededRnd = (seed) => { let x = seed * 9301 + 49297; return () => ((x = (x * 9301 + 49297) % 233280) / 233280); };
   const S = 0.22; // a person is about 0.4 units tall (half a degree is one cell)
 
   /** Trees, bushes and rocks round a camp, chosen by the land's real colour (Blue Marble): forest where it is
    *  green, open savanna (flat-topped trees, shrubs) where it is dry, rocks everywhere. Instanced: cheap to draw. */
-  function vegetation(cx, cz, seed) {
+  function vegetation(cx, cz, seed, homes) {
     const r = seededRnd(seed);
     const g = new THREE.Group();
-    const trunk = new THREE.MeshLambertMaterial({ color: 0x5b4030, flatShading: true });
-    const leafDark = new THREE.MeshLambertMaterial({ color: 0x2f6b2a, flatShading: true });
-    const leafDry = new THREE.MeshLambertMaterial({ color: 0x6f7d34, flatShading: true });
-    const shrubM = new THREE.MeshLambertMaterial({ color: 0x5d7a35, flatShading: true });
+    const { trunk, leafDark, leafDry, shrubM } = TREE;
     const rockM = new THREE.MeshLambertMaterial({ color: 0x8c8274, flatShading: true });
     const kinds = {
       trunk: new THREE.CylinderGeometry(0.025, 0.04, 0.5, 5).translate(0, 0.25, 0),
@@ -241,6 +246,7 @@ export function createPeople(world, { onSelect } = {}) {
       const x = cx + Math.cos(ang) * rad, z = cz + Math.sin(ang) * rad;
       const y = world.heightAt(x, z);
       if (y < 0.05) continue; // no trees in the sea
+      if (homes.some(([hx, hz]) => Math.hypot(x - hx, z - hz) < 1.3)) continue; // every people keeps its clearing
       const lat = -z + 18, lon = x + 65;
       const tr = Math.round((lat - terrain.lat0) * 2 - 0.5), tc = Math.round((lon - terrain.lon0) * 2 - 0.5);
       const k = (tr * terrain.cols + tc) * 3;
@@ -292,9 +298,17 @@ export function createPeople(world, { onSelect } = {}) {
     const skin = skinFor(lat, lon, p.id);
     const [hx, hz] = xz(p.home);
     const g = new THREE.Group();
-    const cx = hx + 0.6, cz = hz + 0.4;
+    // Peoples born of a split live one cell (0.5 units) apart: each camp shrinks to the space it has and leans away
+    // from its nearest neighbour.
+    const homes = [...byId.values()].filter((o) => o !== entry && o.homeCell != null).map((o) => xz(o.homeCell));
+    let near = null, nd = Infinity;
+    for (const h of homes) { const d = Math.hypot(h[0] - hx, h[1] - hz); if (d < nd) { nd = d; near = h; } }
+    const k = Math.max(0.3, Math.min(1, (nd - 0.15) / 1.6));
+    entry.spread = k;
+    const away = near ? [(hx - near[0]) / (nd || 1), (hz - near[1]) / (nd || 1)] : [0.83, 0.55];
+    const cx = hx + away[0] * 0.5 * k, cz = hz + away[1] * 0.5 * k;
     entry.center = new THREE.Vector3(cx, world.heightAt(cx, cz), cz);
-    g.add(vegetation(cx, cz, p.id + 1));
+    g.add(vegetation(cx, cz, p.id + 1, [[cx, cz], ...homes]));
     const sh = shelter();
     sh.position.copy(entry.center);
     g.add(sh);
@@ -312,7 +326,7 @@ export function createPeople(world, { onSelect } = {}) {
       const hair = j.female ? (k % 2 ? ["hair_buns"] : ["hair_long"]) : k % 2 ? ["hair_buzzed", "hair_beard"] : ["hair_buzzed"];
       const f = await makeFigure({ female: j.female, skin, cloth: HIDES[(p.id + k) % HIDES.length], hair, hairTint: 0x1e1612 });
       f.root.scale.setScalar(S);
-      const x = cx + j.at[0], z = cz + j.at[1];
+      const x = cx + j.at[0] * k, z = cz + j.at[1] * k;
       f.root.position.set(x, world.heightAt(x, z), z);
       f.root.rotation.y = j.face;
       f.play(j.play);
@@ -464,7 +478,7 @@ export function createPeople(world, { onSelect } = {}) {
           // A wide loop out into the land and back round, at a run.
           h.a = (h.a + dt * 0.05) % 1;
           const ang = h.a * Math.PI * 2;
-          const x = e.center.x + Math.cos(ang) * 2.3, z = e.center.z + Math.sin(ang) * 1.6;
+          const x = e.center.x + Math.cos(ang) * 2.3 * e.spread, z = e.center.z + Math.sin(ang) * 1.6 * e.spread;
           h.root.position.set(x, world.heightAt(x, z), z);
           h.root.rotation.y = Math.atan2(-Math.sin(ang) * 2.3, Math.cos(ang) * 1.6);
         }
@@ -473,6 +487,8 @@ export function createPeople(world, { onSelect } = {}) {
       // The beacon guides from afar; close in it fades so the people can be seen.
       e.beacon.children[0].material.uniforms && (e.beacon.children[0].material.uniforms.uFade.value = THREE.MathUtils.smoothstep(near, 4, 14));
     }
+    const fade = THREE.MathUtils.clamp((controls.distance - 3) / 9, 0.28, 1);
+    for (const m of Object.values(TREE)) { m.opacity = fade; m.depthWrite = fade > 0.95; }
     // Plates: the nearer one wins where two overlap on screen; the ones behind fade back.
     const cw = innerWidth, ch = innerHeight, shown = [];
     const list = [...byId.values()].filter((e) => e.plate.visible).map((e) => {

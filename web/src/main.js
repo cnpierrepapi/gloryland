@@ -31,6 +31,11 @@ const people = createPeople(world, { onSelect: (id) => window.dispatchEvent(new 
 const hud = createHud(hudEl);
 const markets = createMarkets(hudEl, { getWorld: () => data, select: (id) => people.select(id) });
 const guide = createGuide(hudEl, { select: (id) => people.select(id) });
+// The dossier and the markets share one right-hand column, so they can never overlap.
+const right = document.createElement("div");
+right.className = "gl-right";
+hudEl.append(right);
+right.append(document.getElementById("gl-dossier"), document.getElementById("gl-markets"));
 async function refresh() {
   const d = await fetchWorld();
   if (!d) return;
