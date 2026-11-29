@@ -90,6 +90,13 @@ export class Wallets {
     return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(this.dir, `${id}.json`), "utf8")) as number[]));
   }
 
+  /** getMultipleAccountsInfo in chunks of 100, the RPC's limit per call. */
+  private async many(keys: PublicKey[]) {
+    const out: Awaited<ReturnType<Connection["getMultipleAccountsInfo"]>> = [];
+    for (let i = 0; i < keys.length; i += 100) out.push(...(await rpc(() => this.conn.getMultipleAccountsInfo(keys.slice(i, i + 100)))));
+    return out;
+  }
+
   ids(): string[] {
     return readdirSync(this.dir).filter((f) => /^[0-9a-f]{16}\.json$/.test(f)).map((f) => f.slice(0, 16));
   }
@@ -147,7 +154,8 @@ export class Wallets {
       const all = this.markets(stateDir);
       const top = Math.max(0, ...all.map((m) => m.update));
       const recent = all.filter((m) => m.update >= top - 1);
-      const infos = await rpc(() => this.conn.getMultipleAccountsInfo(recent.map((m) => new PublicKey(m.address))));
+      // The RPC reads at most 100 accounts a call; with 70+ peoples two updates of markets is more than that.
+      const infos = await this.many(recent.map((m) => new PublicKey(m.address)));
       const out = recent.map((m, i) => {
         const d = infos[i]?.data;
         return { ...m, yes: d ? Number(d.readBigUInt64LE(105)) / 1e9 : 0, no: d ? Number(d.readBigUInt64LE(113)) / 1e9 : 0, outcome: d ? OUTCOMES[d[121]] : "open" };
@@ -164,14 +172,9 @@ export class Wallets {
       const all = this.markets(stateDir);
       const top = Math.max(0, ...all.map((m) => m.update));
       const recent = all.filter((m) => m.update > top - 10);
-      const many = async (keys: PublicKey[]) => {
-        const out = [];
-        for (let i = 0; i < keys.length; i += 100) out.push(...(await rpc(() => this.conn.getMultipleAccountsInfo(keys.slice(i, i + 100)))));
-        return out;
-      };
-      const st = await many(recent.map((m) => stakeAddress(this.program, new PublicKey(m.address), me.publicKey)));
+      const st = await this.many(recent.map((m) => stakeAddress(this.program, new PublicKey(m.address), me.publicKey)));
       const mine = recent.flatMap((m, i) => (st[i] ? [{ m, d: st[i]!.data }] : []));
-      const mk = await many(mine.map(({ m }) => new PublicKey(m.address)));
+      const mk = await this.many(mine.map(({ m }) => new PublicKey(m.address)));
       const stakes = mine.map(({ m, d }, i) => {
         const yes = Number(d.readBigUInt64LE(69)) / 1e9, no = Number(d.readBigUInt64LE(77)) / 1e9;
         const md = mk[i]?.data;
