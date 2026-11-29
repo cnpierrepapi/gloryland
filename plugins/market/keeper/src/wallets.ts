@@ -96,7 +96,9 @@ export class Wallets {
 
   /** Drop the cached market list (the keeper calls this whenever markets.json changes). */
   invalidate() {
-    this.listCache = null;
+    // Rebuild on the next request, but no sooner than 4 s after the last read: every open page polls during an
+    // update, and each rebuild is a chain read on a rate-limited RPC.
+    if (this.listCache) this.listCache.at = Math.min(this.listCache.at, Date.now() - 4000);
   }
 
   /** getMultipleAccountsInfo in chunks of 100, the RPC's limit per call. */

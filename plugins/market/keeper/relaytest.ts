@@ -1,0 +1,25 @@
+// Throwaway check of the own-wallet path: a fresh key signs a bet exactly as Phantom would; the server relays it.
+import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import { readFileSync } from "node:fs";
+import { betIx } from "./src/wallets.ts";
+import { sendTx } from "./src/sendtx.ts";
+const B = "https://gloryland.up.railway.app";
+const conn = new Connection("https://api.devnet.solana.com", "confirmed");
+const supplier = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(process.argv[2], "utf8"))));
+const me = Keypair.generate();
+await sendTx(conn, new Transaction().add(SystemProgram.transfer({ fromPubkey: supplier.publicKey, toPubkey: me.publicKey, lamports: 15_000_000 })), [supplier]);
+console.log("test wallet", me.publicKey.toBase58().slice(0, 6), "funded 0.015");
+const list = await (await fetch(`${B}/api/market/list`)).json();
+const top = Math.max(...list.map((m) => m.update));
+const m = list.find((x) => x.update === top && x.outcome === "open");
+const c = await (await fetch(`${B}/api/market/chain`)).json();
+const tx = new Transaction({ feePayer: me.publicKey, recentBlockhash: c.blockhash }).add(betIx(new PublicKey(c.program), new PublicKey(m.address), me.publicKey, false, 5_000_000n, c.stakeRent));
+tx.sign(me);
+const r = await fetch(`${B}/api/market/relay`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx: tx.serialize().toString("base64") }) });
+console.log("relay", r.status, JSON.stringify(await r.json()).slice(0, 90));
+const bad = new Transaction({ feePayer: me.publicKey, recentBlockhash: c.blockhash }).add(SystemProgram.transfer({ fromPubkey: me.publicKey, toPubkey: supplier.publicKey, lamports: 1000 }));
+bad.sign(me);
+const r2 = await fetch(`${B}/api/market/relay`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx: bad.serialize().toString("base64") }) });
+console.log("non-bet refused:", r2.status, JSON.stringify(await r2.json()));
+const s = await (await fetch(`${B}/api/market/stakes?address=${me.publicKey.toBase58()}`)).json();
+console.log("stakes", s.sol, JSON.stringify(s.stakes.map((x) => ({ people: x.people, update: x.update, no: x.no, outcome: x.outcome }))));

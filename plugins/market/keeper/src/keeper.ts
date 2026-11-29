@@ -96,7 +96,7 @@ export class Keeper {
   }
 
   /** Send instruction groups in as few transactions as fit (1,232 bytes each), three transactions in flight at a
-   *  time (each one backs off on its own when the RPC says 429). `landed(first, count)` runs as each batch confirms,
+   *  time, two in flight (each backs off on its own when the RPC says 429; three drew 100 429s on 29 Nov). `landed(first, count)` runs as each batch confirms,
    *  so the page can show progress instead of waiting for the last one. */
   private async sendAll(label: string, groups: TransactionInstruction[][], landed: (first: number, count: number) => void = () => {}) {
     const batches: [number, number][] = [];
@@ -127,7 +127,7 @@ export class Keeper {
         }
       }
     };
-    await Promise.all([0, 1, 2].map(worker));
+    await Promise.all([0, 1].map(worker));
     if (failed) throw failed;
   }
 

@@ -108,7 +108,8 @@ export function createMarkets(root, { getWorld, select, siteLabel = {} }) {
   // The update being bet on is the one after the world's current update (or a newer one the list already has).
   // Right after an update the keeper opens its markets batch by batch, so for a short while only some are open.
   const nextUpdate = () => Math.max((getWorld()?.state.update ?? -1) + 1, ...markets.map((m) => m.update), 0);
-  const openMarkets = () => markets.filter((m) => m.update === nextUpdate() && m.outcome === "open");
+  // Open = not settled and not past its close time (bets close a minute before the update).
+  const openMarkets = () => markets.filter((m) => m.update === nextUpdate() && m.outcome === "open" && Date.now() / 1000 < m.closeUnix);
   const alive = () => getWorld()?.state.peoples.filter((p) => p.status === "alive").length ?? 0;
   const running = () => { const w = getWorld(); return !!w && Date.now() / 1000 >= w.nextUpdateUnix - 1; };
   const opening = () => !running() && markets.filter((m) => m.update === nextUpdate()).length < alive();
