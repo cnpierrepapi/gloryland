@@ -50,7 +50,7 @@ export function createHud(root, { onSelect } = {}) {
       <p class="gl-meta">${esc(site ?? (parent ? `split from ${parent}'s people` : "a new people"))}${p.status !== "alive" ? ` · ${esc(p.status)}` : ""}</p>
       <p class="gl-temper">${esc(l?.temperament ?? "")}</p>
       <div class="gl-nums">
-        <div><b>${Number.parseFloat(p.index).toFixed(2)}</b><small>index</small></div>
+        <div><b>${Number.parseFloat(p.index).toFixed(1)}</b><small>index (100 = start)</small></div>
         <div><b>${p.headcount.toLocaleString("en-GB")}</b><small>people</small></div>
         <div><b>${Number.parseFloat(p.food).toFixed(2)}</b><small>food security</small></div>
         <div><b>${p.land_km2.toLocaleString("en-GB")}</b><small>km² of land</small></div>

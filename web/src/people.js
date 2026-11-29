@@ -357,7 +357,9 @@ export function createPeople(world, { onSelect } = {}) {
       e.el.querySelector("span").textContent = label(p, leaders);
       const idx = Number.parseFloat(p.index);
       const i = e.el.querySelector("i");
-      i.textContent = `index ${idx.toFixed(2)}`;
+      // 100 = where every people began; the plate says how far they have come.
+      const pct = idx - 100;
+      i.textContent = `${idx.toFixed(1)} · ${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(pct > -10 && pct < 10 ? 1 : 0)}% since the start`;
       i.className = idx >= 100 ? "up" : "down";
       const said = l?.said?.at(-1);
       e.line = said && !said.fallback ? said.line : "";

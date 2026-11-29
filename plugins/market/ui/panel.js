@@ -58,15 +58,18 @@ export function createMarkets(root, { getWorld, select }) {
     const rows = markets.filter((m) => m.update === next).sort((a, b) => a.people - b.people);
     const last = markets.filter((m) => m.update === next - 1 && m.outcome !== "open");
     const name = (id) => w.leaders[id]?.name ?? `people ${id}`;
+    const nowIdx = (id) => +(w.state.peoples.find((p) => p.id === id)?.index ?? 0);
+    const said = { yes: "UP", no: "DOWN", refund: "refunded" };
     listEl.innerHTML = rows.length
-      ? `<p class="gl-q">Will each people's index be at least the line after update ${next}? Closes in <b>${mmss(rows[0].closeUnix - now)}</b>.</p>
+      ? `<p class="gl-q">UP or DOWN at update ${next}? <b>UP</b> wins if a people's index ends at or above its line (the index now + 1%), <b>DOWN</b> if it ends below. Closes in <b>${mmss(rows[0].closeUnix - now)}</b>.</p>
          <ul>${rows.map((m) => `<li data-people="${m.people}">
            <button class="gl-who">${esc(name(m.people))}</button>
-           <span class="gl-line">≥ ${(+m.line).toFixed(2)}</span>
-           <span class="gl-pots"><em class="yes">${sol(m.yes)}</em> / <em class="no">${sol(m.no)}</em></span>
-           ${me && now < m.closeUnix ? `<span class="gl-bets"><button data-m="${m.address}" data-side="YES">YES</button><button data-m="${m.address}" data-side="NO">NO</button></span>` : ""}
+           <span class="gl-line">${nowIdx(m.people).toFixed(1)} → ${(+m.line).toFixed(2)}</span>
+           <span class="gl-pots"><em class="yes">▲ ${sol(m.yes)}</em> <em class="no">▼ ${sol(m.no)}</em></span>
+           ${me && now < m.closeUnix ? `<span class="gl-bets"><button data-m="${m.address}" data-side="YES">UP</button><button data-m="${m.address}" data-side="NO">DOWN</button></span>` : ""}
          </li>`).join("")}</ul>
-         ${last.length ? `<p class="gl-muted">Update ${next - 1}: ${last.map((m) => `${esc(name(m.people))} ${m.outcome.toUpperCase()}`).join(" · ")}</p>` : ""}`
+         ${me ? "" : `<p class="gl-muted">Sign in above to bet UP or DOWN (0.005 SOL a tap).</p>`}
+         ${last.length ? `<p class="gl-muted">Update ${next - 1}: ${last.map((m) => `${esc(name(m.people))} ${said[m.outcome] ?? m.outcome}`).join(" · ")}</p>` : ""}`
       : `<p class="gl-muted">The next markets open after the next update.</p>`;
     listEl.querySelectorAll(".gl-who").forEach((b) => b.addEventListener("click", () => select(+b.closest("li").dataset.people)));
     listEl.querySelectorAll(".gl-bets button").forEach((b) => b.addEventListener("click", () => bet(b.dataset.m, b.dataset.side, b)));
@@ -103,7 +106,7 @@ export function createMarkets(root, { getWorld, select }) {
   window.addEventListener("gl:dossier", (e) => {
     const m = markets.find((x) => x.people === e.detail.id && x.outcome === "open");
     if (!m || !e.detail.el) return;
-    e.detail.el.innerHTML = `<h3>Its market</h3><p>Index at least <b>${(+m.line).toFixed(2)}</b> after update ${m.update}? YES ${sol(m.yes)} · NO ${sol(m.no)}</p>`;
+    e.detail.el.innerHTML = `<h3>Its market</h3><p>UP if the index ends at or above <b>${(+m.line).toFixed(2)}</b> after update ${m.update}, DOWN if below. ▲ UP ${sol(m.yes)} · ▼ DOWN ${sol(m.no)}</p>`;
   });
 
   refreshMe();
